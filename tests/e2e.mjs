@@ -1,0 +1,115 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { chromium } from "playwright";
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "erp-e2e-"));
+const port = 4399;
+const baseUrl = `http://127.0.0.1:${port}`;
+
+const serverProc = spawn("node", ["apps/api/dist/server.js", "--local"], {
+  env: {
+    ...process.env,
+    PORT: String(port),
+    SQLITE_PATH: path.join(tmpDir, "e2e.sqlite"),
+    UPLOAD_DIR: path.join(tmpDir, "uploads"),
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+
+async function waitForHealth() {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const res = await fetch(`${baseUrl}/api/healthz`);
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error("Server failed to start within timeout");
+}
+
+async function run() {
+  try {
+    await waitForHealth();
+
+    const candidatePaths = [
+      process.env.CHROMIUM_PATH,
+      "/usr/bin/google-chrome",
+      "/opt/ms-playwright/chromium-1255/chrome-linux64/chrome",
+      "/usr/bin/chromium",
+    ].filter(Boolean);
+    const executablePath = candidatePaths.find((p) => fs.existsSync(p));
+    const browser = await chromium.launch({
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+    });
+    const page = await browser.newPage();
+    const consoleErrors = [];
+    const pageErrors = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await page.goto(baseUrl, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Sign In to ERP Portal" }).click();
+
+    await page.getByText("Head Office Executive Dashboard").waitFor({ timeout: 10000 });
+
+    // Module 1: Purchase & 4-Way Auto-Sync
+    await page.getByRole("button", { name: /1\. Purchase & 4-Sync/i }).click();
+    await page.getByPlaceholder("INV-2026-2055").fill("INV-E2E-777");
+    await page.getByRole("button", { name: /Submit Purchase Entry/i }).click();
+    await page.getByText(/INV-E2E-777/).first().waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Accounts Ledger/i }).click();
+    await page.getByText("Double-Entry Balanced ✓").waitFor({ timeout: 5000 });
+
+    // Module 2: Contractor Billing
+    await page.getByRole("button", { name: /2\. Contractor Billing/i }).click();
+    await page.getByText(/Pending Site Measurements/i).waitFor({ timeout: 5000 });
+
+    // Module 3: BOQ vs Actual
+    await page.getByRole("button", { name: /3\. BOQ vs Actual/i }).click();
+    await page.locator("table").getByText("OPC 53 Grade Cement").first().waitFor({ timeout: 5000 });
+
+    // Module 4: Tenders & BG/EMD
+    await page.getByRole("button", { name: /4\. Tenders & BG\/EMD/i }).click();
+    await page.getByText("BG / EMD Register & Automated Expiry Tracking").waitFor({ timeout: 5000 });
+
+    // Module 5: Staff GPS & HR
+    await page.getByRole("button", { name: /5\. Staff GPS & HR/i }).click();
+    await page.getByRole("button", { name: /GPS Punch In/i }).click();
+    await page.getByText(/Punched IN at/i).waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Punch Out/i }).click();
+    await page.getByText(/Punched OUT/i).waitFor({ timeout: 5000 });
+
+    // Module 6: Labour & DPR
+    await page.getByRole("button", { name: /6\. Labour & DPR/i }).click();
+    await page.getByText("Today's Labour Deployment").waitFor({ timeout: 5000 });
+
+    // System, Users & AI
+    await page.getByRole("button", { name: /System, Users & AI/i }).click();
+    await page.getByText("DETERMINISTIC_ZERO_AI").waitFor({ timeout: 5000 });
+
+    await browser.close();
+
+    if (consoleErrors.length > 0 || pageErrors.length > 0) {
+      throw new Error(
+        `Browser errors detected: console=${JSON.stringify(consoleErrors)} page=${JSON.stringify(pageErrors)}`,
+      );
+    }
+
+    console.log("E2E Browser Verification PASSED (all 6 modules + GPS + 4-way ledger sync)");
+  } finally {
+    serverProc.kill("SIGTERM");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

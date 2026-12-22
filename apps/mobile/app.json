@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Smart Construction ERP",
+    "slug": "smart-construction-erp",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android"],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Used to verify site geofence attendance and authorized working-hour location tracking.",
+        "NSCameraUsageDescription": "Used to capture site progress photos, measurement proofs, and purchase invoices."
+      }
+    },
+    "android": {
+      "package": "com.trishank.constructionerp",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Smart Construction ERP to verify site attendance via GPS."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow Smart Construction ERP to take site DPR and purchase invoice photos."
+        }
+      ]
+    ]
+  }
+}

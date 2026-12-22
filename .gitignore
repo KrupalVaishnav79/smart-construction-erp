@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+.data/
+.env
+.env.local
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.expo/
+android/
+ios/
+.DS_Store
+coverage/
+playwright-report/
+test-results/
