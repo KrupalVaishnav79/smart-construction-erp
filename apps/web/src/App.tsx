@@ -3,6 +3,7 @@ import {
   Activity,
   Bell,
   Building2,
+  ChevronDown,
   ClipboardCheck,
   FileSpreadsheet,
   HardHat,
@@ -10,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Plus,
   Shield,
   ShoppingCart,
   Users,
@@ -132,6 +134,12 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+export interface QuickActionSignal {
+  tab: string;
+  modal: string;
+  nonce: number;
+}
+
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -140,6 +148,9 @@ export function App() {
   const [loginError, setLoginError] = useState("");
 
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [quickAction, setQuickAction] = useState<QuickActionSignal | null>(null);
+  const [showQuickAddMenu, setShowQuickAddMenu] = useState(false);
+
   const [sites, setSites] = useState<Site[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState("ALL");
   const [notifications, setNotifications] = useState<
@@ -181,6 +192,12 @@ export function App() {
   useEffect(() => {
     bootstrapSession();
   }, []);
+
+  function triggerQuickAdd(tab: string, modal = "create") {
+    setActiveTab(tab);
+    setQuickAction({ tab, modal, nonce: Date.now() });
+    setShowQuickAddMenu(false);
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -250,7 +267,7 @@ export function App() {
               </p>
             </div>
             <div className="space-y-2 text-xs text-slate-400">
-              <div>✓ 100% Deterministic Phase 1 + Phase 2 Automation</div>
+              <div>✓ Full Add / Edit / Delete CRUD across all Masters & Modules</div>
               <div>✓ Dynamic Role Master & Multi-Site Access Control</div>
               <div>✓ Zero External Financial/SMS APIs Required</div>
             </div>
@@ -328,16 +345,28 @@ export function App() {
   }
 
   const userPerms = user.permissions ?? [];
+  const can = (p: Permission) =>
+    hasPermission(userPerms.length > 0 ? userPerms : user.role, p);
+
   const visibleNav = NAV_ITEMS.filter(
-    (item) =>
-      !item.requiredPermission ||
-      hasPermission(userPerms.length > 0 ? userPerms : user.role, item.requiredPermission),
+    (item) => !item.requiredPermission || can(item.requiredPermission),
   );
   const sections = Array.from(new Set(visibleNav.map((n) => n.section)));
-  const canRunAutomation = hasPermission(
-    userPerms.length > 0 ? userPerms : user.role,
-    "automation:run",
-  );
+
+  const quickActionsList = [
+    { label: "+ Purchase Invoice", tab: "purchase", modal: "purchase", perm: "purchase:create" as Permission },
+    { label: "+ Supplier / Vendor", tab: "purchase", modal: "vendor", perm: "purchase:create" as Permission },
+    { label: "+ Site Measurement", tab: "billing", modal: "measurement", perm: "measurement:create" as Permission },
+    { label: "+ Contractor / Work Order", tab: "billing", modal: "contractor", perm: "contractor:write" as Permission },
+    { label: "+ BOQ Item", tab: "boq", modal: "boq", perm: "boq:write" as Permission },
+    { label: "+ Daily Labour Attendance", tab: "dpr", modal: "labour", perm: "labour:mark" as Permission },
+    { label: "+ Daily Progress Report (DPR)", tab: "dpr", modal: "dpr", perm: "dpr:submit" as Permission },
+    { label: "+ New Tender", tab: "tenders", modal: "tender", perm: "tender:write" as Permission },
+    { label: "+ Manual Staff Attendance", tab: "attendance", modal: "manual", perm: "attendance:manage" as Permission },
+    { label: "+ Construction Site", tab: "sites", modal: "create", perm: "sites:write" as Permission },
+    { label: "+ Onboard Staff User", tab: "users", modal: "create", perm: "users:write" as Permission },
+    { label: "+ Custom Role", tab: "roles", modal: "create", perm: "roles:write" as Permission },
+  ].filter((q) => can(q.perm));
 
   return (
     <div className="flex min-h-screen bg-slate-100">
@@ -352,7 +381,7 @@ export function App() {
               Smart Construction ERP
             </div>
             <div className="text-[11px] text-amber-400">
-              Enterprise Suite v2.0
+              Enterprise Suite v2.1
             </div>
           </div>
         </div>
@@ -428,7 +457,7 @@ export function App() {
               ))}
             </select>
 
-            {canRunAutomation && (
+            {can("automation:run") && (
               <button
                 onClick={handleRunAutomation}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
@@ -444,6 +473,35 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {/* Global + Quick Add Menu */}
+            {quickActionsList.length > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setShowQuickAddMenu(!showQuickAddMenu)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-xs hover:bg-amber-400"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Quick Add
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+                {showQuickAddMenu && (
+                  <div className="absolute right-0 z-40 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
+                    <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Create New Entry Anywhere
+                    </div>
+                    {quickActionsList.map((item) => (
+                      <button
+                        key={item.label}
+                        onClick={() => triggerQuickAdd(item.tab, item.modal)}
+                        className="flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-amber-50 hover:text-slate-950"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <select
               value={activeTab}
               onChange={(e) => setActiveTab(e.target.value)}
@@ -511,34 +569,64 @@ export function App() {
 
         <main className="flex-1 p-5 md:p-7">
           {activeTab === "dashboard" && (
-            <DashboardPage siteId={selectedSiteId} onNavigate={setActiveTab} />
+            <DashboardPage
+              siteId={selectedSiteId}
+              onNavigate={setActiveTab}
+              onQuickAction={triggerQuickAdd}
+            />
           )}
           {activeTab === "purchase" && (
-            <PurchasePage siteId={selectedSiteId} sites={sites} />
+            <PurchasePage
+              siteId={selectedSiteId}
+              sites={sites}
+              quickAction={quickAction}
+            />
           )}
           {activeTab === "billing" && (
-            <BillingPage siteId={selectedSiteId} sites={sites} />
+            <BillingPage
+              siteId={selectedSiteId}
+              sites={sites}
+              quickAction={quickAction}
+            />
           )}
           {activeTab === "boq" && (
-            <BoqPage siteId={selectedSiteId} sites={sites} />
+            <BoqPage
+              siteId={selectedSiteId}
+              sites={sites}
+              quickAction={quickAction}
+            />
           )}
-          {activeTab === "tenders" && <TenderPage />}
+          {activeTab === "tenders" && <TenderPage quickAction={quickAction} />}
           {activeTab === "attendance" && (
             <AttendancePage
               siteId={selectedSiteId}
               sites={sites}
               currentUserId={user.id}
+              quickAction={quickAction}
             />
           )}
           {activeTab === "dpr" && (
-            <DprLabourPage siteId={selectedSiteId} sites={sites} />
+            <DprLabourPage
+              siteId={selectedSiteId}
+              sites={sites}
+              quickAction={quickAction}
+            />
           )}
           {activeTab === "sites" && (
-            <SitesMasterPage sites={sites} onSitesChanged={loadHeaderData} />
+            <SitesMasterPage
+              sites={sites}
+              onSitesChanged={loadHeaderData}
+              quickAction={quickAction}
+            />
           )}
-          {activeTab === "users" && <UserManagementPage sites={sites} />}
+          {activeTab === "users" && (
+            <UserManagementPage sites={sites} quickAction={quickAction} />
+          )}
           {activeTab === "roles" && (
-            <RoleMasterPage onPermissionsChanged={bootstrapSession} />
+            <RoleMasterPage
+              onPermissionsChanged={bootstrapSession}
+              quickAction={quickAction}
+            />
           )}
           {activeTab === "admin" && <AdminSystemPage />}
         </main>

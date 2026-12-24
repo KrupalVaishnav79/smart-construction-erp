@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, FileUp, Plus, ShieldAlert } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Edit3,
+  FileUp,
+  Plus,
+  ShieldAlert,
+  Trash2,
+} from "lucide-react";
 import type { BgEmdRecord, Tender } from "@erp/shared";
 import { apiRequest, formatInr, uploadFileToErp } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
@@ -26,15 +34,20 @@ interface EnrichedBgEmd extends BgEmdRecord {
   };
 }
 
-export function TenderPage() {
+export function TenderPage({
+  quickAction,
+}: {
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
+}) {
   const [tenders, setTenders] = useState<EnrichedTender[]>([]);
   const [bgEmds, setBgEmds] = useState<EnrichedBgEmd[]>([]);
   const [customDocByTender, setCustomDocByTender] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Create Tender Modal
+  // Create / Edit Tender Modal
   const [showTenderModal, setShowTenderModal] = useState(false);
+  const [editingTender, setEditingTender] = useState<EnrichedTender | null>(null);
   const [tenderForm, setTenderForm] = useState({
     tenderNo: "",
     title: "",
@@ -46,8 +59,9 @@ export function TenderPage() {
       .slice(0, 10),
   });
 
-  // Create BG/EMD Modal
+  // Create / Edit BG/EMD Modal
   const [showBgModal, setShowBgModal] = useState(false);
+  const [editingBg, setEditingBg] = useState<EnrichedBgEmd | null>(null);
   const [tenderId, setTenderId] = useState("");
   const [instrumentType, setInstrumentType] = useState<"BG" | "EMD">("BG");
   const [instrumentNumber, setInstrumentNumber] = useState("");
@@ -75,33 +89,95 @@ export function TenderPage() {
     loadAll();
   }, []);
 
-  async function handleCreateTender(e: React.FormEvent) {
+  useEffect(() => {
+    if (quickAction?.tab === "tenders") {
+      openNewTender();
+    }
+  }, [quickAction?.nonce]);
+
+  function openNewTender() {
+    setEditingTender(null);
+    setTenderForm({
+      tenderNo: "",
+      title: "",
+      authority: "",
+      location: "",
+      estimatedValue: "85000000",
+      submissionDeadline: new Date(Date.now() + 14 * 86400000)
+        .toISOString()
+        .slice(0, 10),
+    });
+    setShowTenderModal(true);
+  }
+
+  function openEditTender(t: EnrichedTender) {
+    setEditingTender(t);
+    setTenderForm({
+      tenderNo: t.tenderNo,
+      title: t.title,
+      authority: t.authority,
+      location: t.location,
+      estimatedValue: String(t.estimatedValue),
+      submissionDeadline: t.submissionDeadline,
+    });
+    setShowTenderModal(true);
+  }
+
+  function openNewBg() {
+    setEditingBg(null);
+    setInstrumentNumber("");
+    setBankName("ICICI Bank");
+    setAmount("500000");
+    setShowBgModal(true);
+  }
+
+  function openEditBg(bg: EnrichedBgEmd) {
+    setEditingBg(bg);
+    setTenderId(bg.tenderId);
+    setInstrumentType(bg.instrumentType);
+    setInstrumentNumber(bg.instrumentNumber);
+    setBankName(bg.bankName);
+    setAmount(String(bg.amount));
+    setExpiryDate(bg.expiryDate);
+    setShowBgModal(true);
+  }
+
+  async function handleSaveTender(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
+    const payload = {
+      ...tenderForm,
+      estimatedValue: Number(tenderForm.estimatedValue),
+    };
     try {
-      const res = await apiRequest<{ tender: EnrichedTender }>("/api/tenders", {
-        method: "POST",
-        body: JSON.stringify({
-          ...tenderForm,
-          estimatedValue: Number(tenderForm.estimatedValue),
-        }),
-      });
+      if (editingTender) {
+        await apiRequest(`/api/tenders/${editingTender.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Updated tender ${tenderForm.tenderNo}.`);
+      } else {
+        const res = await apiRequest<{ tender: EnrichedTender }>("/api/tenders", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Created tender ${res.tender.tenderNo} with default document checklist.`);
+      }
       setShowTenderModal(false);
-      setTenderForm({
-        tenderNo: "",
-        title: "",
-        authority: "",
-        location: "",
-        estimatedValue: "85000000",
-        submissionDeadline: new Date(Date.now() + 14 * 86400000)
-          .toISOString()
-          .slice(0, 10),
-      });
-      setMsg(`Created tender ${res.tender.tenderNo} with default document checklist.`);
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to create tender");
+      setErr(e instanceof Error ? e.message : "Failed to save tender");
+    }
+  }
+
+  async function handleDeleteTender(t: EnrichedTender) {
+    try {
+      await apiRequest(`/api/tenders/${t.id}`, { method: "DELETE" });
+      setMsg(`Deleted tender ${t.tenderNo}.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to delete tender");
     }
   }
 
@@ -120,11 +196,7 @@ export function TenderPage() {
     }
   }
 
-  async function handleChecklistUpload(
-    tId: string,
-    itemId: string,
-    file: File,
-  ) {
+  async function handleChecklistUpload(tId: string, itemId: string, file: File) {
     setErr("");
     setMsg("");
     try {
@@ -152,30 +224,44 @@ export function TenderPage() {
     await loadAll();
   }
 
-  async function handleAddBgEmd(e: React.FormEvent) {
+  async function handleSaveBgEmd(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
+    const payload = {
+      tenderId,
+      instrumentType,
+      instrumentNumber,
+      bankName,
+      amount: Number(amount),
+      issueDate: new Date().toISOString().slice(0, 10),
+      expiryDate,
+    };
     try {
-      await apiRequest("/api/bg-emd", {
-        method: "POST",
-        body: JSON.stringify({
-          tenderId,
-          instrumentType,
-          instrumentNumber,
-          bankName,
-          amount: Number(amount),
-          issueDate: new Date().toISOString().slice(0, 10),
-          expiryDate,
-        }),
-      });
-      setInstrumentNumber("");
+      if (editingBg) {
+        await apiRequest(`/api/bg-emd/${editingBg.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Updated BG/EMD ${instrumentNumber}.`);
+      } else {
+        await apiRequest("/api/bg-emd", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setMsg("BG/EMD instrument added with automated expiry reminders.");
+      }
       setShowBgModal(false);
-      setMsg("BG/EMD instrument added with automated expiry reminders.");
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to add BG/EMD");
+      setErr(e instanceof Error ? e.message : "Failed to save BG/EMD");
     }
+  }
+
+  async function handleDeleteBg(id: string) {
+    await apiRequest(`/api/bg-emd/${id}`, { method: "DELETE" });
+    setMsg("Deleted BG/EMD instrument.");
+    await loadAll();
   }
 
   async function handleReleaseBg(id: string) {
@@ -187,17 +273,17 @@ export function TenderPage() {
     <div className="space-y-6">
       <PageHeader
         title="4. Tender Management, Checklists & BG/EMD Expiry Alerts"
-        subtitle="Predefined & custom document checklist verification, missing document detection, and automated BG/EMD expiry reminders."
+        subtitle="Add, edit, or delete tenders & BG/EMDs, verify predefined checklists, and identify missing documents automatically."
         actions={
           <>
             <button
-              onClick={() => setShowBgModal(true)}
+              onClick={openNewBg}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800"
             >
               <Plus className="h-4 w-4" /> Add BG / EMD
             </button>
             <button
-              onClick={() => setShowTenderModal(true)}
+              onClick={openNewTender}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
             >
               <Plus className="h-4 w-4" /> New Tender
@@ -258,6 +344,18 @@ export function TenderPage() {
                   ? "100% READY TO SUBMIT"
                   : `${t.checklistSummary.completionPct}% · ${t.checklistSummary.missingItems.length} MISSING`}
               </span>
+              <button
+                onClick={() => openEditTender(t)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700"
+              >
+                <Edit3 className="h-3 w-3" /> Edit
+              </button>
+              <button
+                onClick={() => handleDeleteTender(t)}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700"
+              >
+                <Trash2 className="h-3 w-3" /> Delete
+              </button>
             </div>
           </div>
 
@@ -315,7 +413,6 @@ export function TenderPage() {
             ))}
           </div>
 
-          {/* Add Custom Checklist Requirement */}
           <div className="mt-3 flex gap-2 border-t pt-3">
             <input
               placeholder="Add custom checklist document (e.g. Machinery Ownership Affidavit)..."
@@ -351,7 +448,7 @@ export function TenderPage() {
                 <th className="px-3 py-2.5 text-right">Amount</th>
                 <th className="px-3 py-2.5">Expiry Date</th>
                 <th className="px-3 py-2.5">Alert</th>
-                <th className="px-3 py-2.5">Action</th>
+                <th className="px-3 py-2.5">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -376,14 +473,28 @@ export function TenderPage() {
                     />
                   </td>
                   <td className="px-3 py-2.5">
-                    {r.status === "ACTIVE" && (
+                    <div className="flex flex-wrap gap-1.5">
                       <button
-                        onClick={() => handleReleaseBg(r.id)}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold hover:bg-slate-50"
+                        onClick={() => openEditBg(r)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold"
                       >
-                        Mark Released
+                        <Edit3 className="h-3 w-3" /> Edit
                       </button>
-                    )}
+                      {r.status === "ACTIVE" && (
+                        <button
+                          onClick={() => handleReleaseBg(r.id)}
+                          className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold hover:bg-slate-50"
+                        >
+                          Release
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDeleteBg(r.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -392,13 +503,17 @@ export function TenderPage() {
         </div>
       </div>
 
-      {/* Create Tender Modal */}
+      {/* Create / Edit Tender Modal */}
       <Modal
         open={showTenderModal}
         onClose={() => setShowTenderModal(false)}
-        title="Create New Tender Bid"
+        title={
+          editingTender
+            ? `Edit Tender — ${editingTender.tenderNo}`
+            : "Create New Tender Bid"
+        }
       >
-        <form onSubmit={handleCreateTender} className="space-y-3">
+        <form onSubmit={handleSaveTender} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <input
               placeholder="Tender No (e.g. NHAI-GUJ-2026-88)"
@@ -473,19 +588,23 @@ export function TenderPage() {
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
             >
-              Create Tender
+              {editingTender ? "Save Tender" : "Create Tender"}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Add BG/EMD Modal */}
+      {/* Add / Edit BG/EMD Modal */}
       <Modal
         open={showBgModal}
         onClose={() => setShowBgModal(false)}
-        title="Add BG / EMD Instrument"
+        title={
+          editingBg
+            ? `Edit BG / EMD — ${editingBg.instrumentNumber}`
+            : "Add BG / EMD Instrument"
+        }
       >
-        <form onSubmit={handleAddBgEmd} className="space-y-3">
+        <form onSubmit={handleSaveBgEmd} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <select
               value={tenderId}
@@ -550,7 +669,7 @@ export function TenderPage() {
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
             >
-              Save BG / EMD
+              {editingBg ? "Save Changes" : "Save BG / EMD"}
             </button>
           </div>
         </form>

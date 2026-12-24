@@ -123,6 +123,15 @@ export function createMasterRouter(store: ErpStore, config: AppConfig): Router {
     res.json({ site: updated });
   });
 
+  router.delete("/sites/:id", requireAuth, requirePermission("sites:write"), async (req, res) => {
+    const ok = await store.deleteById("sites", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Site not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   router.get("/vendors", requireAuth, requirePermission("purchase:read"), async (_req, res) => {
     const vendors = await store.findAll<Vendor>("vendors");
     res.json({ vendors });
@@ -160,6 +169,15 @@ export function createMasterRouter(store: ErpStore, config: AppConfig): Router {
       return;
     }
     res.json({ vendor: updated });
+  });
+
+  router.delete("/vendors/:id", requireAuth, requirePermission("purchase:create"), async (req, res) => {
+    const ok = await store.deleteById("vendors", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Vendor not found" });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   router.get("/dashboard", requireAuth, async (req, res) => {

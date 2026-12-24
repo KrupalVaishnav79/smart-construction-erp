@@ -309,5 +309,69 @@ export function createDprRouter(store: ErpStore, config: AppConfig): Router {
     res.json({ dpr: updated });
   });
 
+  router.patch("/labour/:id", requireAuth, requirePermission("labour:mark"), async (req, res) => {
+    const updated = await store.updateById<LabourAttendanceRecord>(
+      "labour_attendance",
+      String(req.params.id),
+      (cur) => {
+        const shift = (req.body?.shift ?? cur.shift) as LabourAttendanceRecord["shift"];
+        const dailyWage = Number(req.body?.dailyWage ?? cur.dailyWage);
+        const overtimeHours = Number(req.body?.overtimeHours ?? cur.overtimeHours);
+        const shiftFactor = shift === "FULL_DAY" ? 1 : shift === "HALF_DAY" ? 0.5 : 0;
+        const totalWage = round2(dailyWage * shiftFactor + overtimeHours * (dailyWage / 8));
+        return {
+          ...cur,
+          workerName: typeof req.body?.workerName === "string" ? req.body.workerName.trim() : cur.workerName,
+          category: req.body?.category ?? cur.category,
+          shift,
+          dailyWage,
+          overtimeHours,
+          totalWage,
+        };
+      },
+    );
+    if (!updated) {
+      res.status(404).json({ error: "Labour record not found" });
+      return;
+    }
+    res.json({ record: updated });
+  });
+
+  router.delete("/labour/:id", requireAuth, requirePermission("labour:mark"), async (req, res) => {
+    const ok = await store.deleteById("labour_attendance", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Labour record not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  router.patch("/dprs/:id", requireAuth, requirePermission("dpr:submit"), async (req, res) => {
+    const updated = await store.updateById<DprReport>(
+      "dpr_reports",
+      String(req.params.id),
+      (cur) => ({
+        ...cur,
+        ...(typeof req.body?.workSummary === "string" ? { workSummary: req.body.workSummary } : {}),
+        ...(req.body?.weather ? { weather: req.body.weather } : {}),
+        ...(typeof req.body?.hindrances === "string" ? { hindrances: req.body.hindrances } : {}),
+      }),
+    );
+    if (!updated) {
+      res.status(404).json({ error: "DPR not found" });
+      return;
+    }
+    res.json({ dpr: updated });
+  });
+
+  router.delete("/dprs/:id", requireAuth, requirePermission("dpr:submit"), async (req, res) => {
+    const ok = await store.deleteById("dpr_reports", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "DPR not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   return router;
 }

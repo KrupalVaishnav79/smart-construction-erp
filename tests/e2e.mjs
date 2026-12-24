@@ -60,6 +60,15 @@ async function run() {
     await page.getByText("Head Office Executive Command Center").waitFor({ timeout: 10000 });
     await page.getByText("Site-wise Material Spend & Contractor Billing").waitFor({ timeout: 5000 });
 
+    // Verify Top Quick Add bar & Dashboard Quick Add shortcuts exist
+    await page.getByRole("button", { name: /Quick Add/i }).waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /\+ Purchase Invoice/i }).click();
+    await page.getByPlaceholder("INV-2026-2055").fill("INV-E2E-888");
+    await page.getByRole("button", { name: /Submit Purchase Entry/i }).click();
+    await page.getByText(/INV-E2E-888/).first().waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Accounts Ledger/i }).click();
+    await page.getByText("Double-Entry Balanced ✓").waitFor({ timeout: 5000 });
+
     // Role Master & Matrix
     await page.getByRole("button", { name: /Role Master & Matrix/i }).click();
     await page.getByText("Role Master & Dynamic Permission Matrix").waitFor({ timeout: 5000 });
@@ -88,18 +97,14 @@ async function run() {
       timeout: 5000,
     });
 
-    // Purchase, GST & Ledger (via Modal)
-    await page.getByRole("button", { name: /Purchase, GST & Ledger/i }).click();
-    await page.getByRole("button", { name: /New Purchase Invoice/i }).click();
-    await page.getByPlaceholder("INV-2026-2055").fill("INV-E2E-888");
-    await page.getByRole("button", { name: /Submit Purchase Entry/i }).click();
-    await page.getByText(/INV-E2E-888/).first().waitFor({ timeout: 5000 });
-    await page.getByRole("button", { name: /Accounts Ledger/i }).click();
-    await page.getByText("Double-Entry Balanced ✓").waitFor({ timeout: 5000 });
-
-    // Contractor Billing (RA)
+    // Contractor Billing (RA) - Record Measurement + Edit/Delete buttons visible
     await page.getByRole("button", { name: /Contractor Billing \(RA\)/i }).click();
-    await page.getByText(/Contractor Billing, Measurement Book/i).waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Record Measurement/i }).click();
+    await page.getByPlaceholder("e.g. 6th Floor Wing B Slab").fill("E2E Terrace Slab");
+    await page.locator('form input[type="number"]').nth(0).fill("12");
+    await page.locator('form input[type="number"]').nth(1).fill("10");
+    await page.getByRole("button", { name: /Submit Measurement/i }).click();
+    await page.getByText("E2E Terrace Slab").waitFor({ timeout: 5000 });
 
     // BOQ vs Material Control
     await page.getByRole("button", { name: /BOQ vs Material Control/i }).click();
@@ -111,6 +116,7 @@ async function run() {
 
     // Staff GPS & HR Reports
     await page.getByRole("button", { name: /Staff GPS & HR Reports/i }).click();
+    await page.getByRole("button", { name: /Add Manual Attendance/i }).waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /GPS Punch In/i }).click();
     await page.getByText(/Punched IN at/i).waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /Punch Out/i }).click();

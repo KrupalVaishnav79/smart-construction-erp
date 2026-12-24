@@ -10,8 +10,10 @@ interface RoleWithCount extends RoleDefinition {
 
 export function RoleMasterPage({
   onPermissionsChanged,
+  quickAction,
 }: {
   onPermissionsChanged?: () => void;
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
 }) {
   const [roles, setRoles] = useState<RoleWithCount[]>([]);
   const [groups, setGroups] = useState<PermissionGroup[]>([]);
@@ -62,6 +64,12 @@ export function RoleMasterPage({
   useEffect(() => {
     loadRoles(false);
   }, []);
+
+  useEffect(() => {
+    if (quickAction?.tab === "roles") {
+      setShowCreate(true);
+    }
+  }, [quickAction?.nonce]);
 
   function selectRole(role: RoleWithCount) {
     setSelectedRoleId(role.id);

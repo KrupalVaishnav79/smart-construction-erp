@@ -311,5 +311,19 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
     },
   );
 
+  router.delete("/users/:id", requireAuth, requirePermission("users:write"), async (req, res) => {
+    const targetId = String(req.params.id);
+    if (targetId === req.auth!.userId) {
+      res.status(400).json({ error: "You cannot delete your own logged-in account" });
+      return;
+    }
+    const ok = await store.deleteById("users", targetId);
+    if (!ok) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   return router;
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Download,
+  Edit3,
   FileUp,
   Plus,
   RefreshCw,
@@ -35,9 +36,11 @@ interface LineDraft {
 export function PurchasePage({
   siteId,
   sites,
+  quickAction,
 }: {
   siteId: string;
   sites: Site[];
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
 }) {
   const [subTab, setSubTab] = useState<
     "entries" | "purchase_reg" | "gst_reg" | "inventory" | "ledger" | "vendors"
@@ -75,8 +78,9 @@ export function PurchasePage({
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Purchase Invoice Modal
+  // Purchase Invoice Modal (Create / Edit)
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
+  const [editingPurchase, setEditingPurchase] = useState<PurchaseEntry | null>(null);
   const [formSiteId, setFormSiteId] = useState(
     siteId !== "ALL" ? siteId : sites[0]?.id ?? "",
   );
@@ -104,8 +108,9 @@ export function PurchasePage({
     },
   ]);
 
-  // Vendor Modal
+  // Vendor Modal (Create / Edit)
   const [showVendorModal, setShowVendorModal] = useState(false);
+  const [editingVendor, setEditingVendor] = useState<Vendor | null>(null);
   const [vendorForm, setVendorForm] = useState({
     name: "",
     gstin: "",
@@ -173,6 +178,91 @@ export function PurchasePage({
     loadAll();
   }, [siteId, sites.length]);
 
+  useEffect(() => {
+    if (quickAction?.tab === "purchase") {
+      if (quickAction.modal === "vendor") {
+        setSubTab("vendors");
+        openNewVendorModal();
+      } else {
+        openNewPurchaseModal();
+      }
+    }
+  }, [quickAction?.nonce]);
+
+  function openNewPurchaseModal() {
+    setEditingPurchase(null);
+    setInvoiceNumber("");
+    setNotes("");
+    setUploadedFile(null);
+    setAutoPost(true);
+    setLines([
+      {
+        boqItemId: "",
+        materialCode: "MAT-CEM-53",
+        materialName: "OPC 53 Grade Cement",
+        unit: "Bags",
+        qty: "100",
+        rate: "385",
+        gstRatePct: "28",
+      },
+    ]);
+    setShowPurchaseModal(true);
+  }
+
+  function openEditPurchaseModal(p: PurchaseEntry) {
+    setEditingPurchase(p);
+    setFormSiteId(p.siteId);
+    setVendorId(p.vendorId);
+    setInvoiceNumber(p.invoiceNumber);
+    setInvoiceDate(p.invoiceDate);
+    setGstMode(p.gstMode);
+    setNotes(p.notes ?? "");
+    setAutoPost(false);
+    setUploadedFile(
+      p.invoiceFileId
+        ? { id: p.invoiceFileId, fileName: p.invoiceFileName ?? "invoice" }
+        : null,
+    );
+    setLines(
+      p.items.map((i) => ({
+        boqItemId: i.boqItemId ?? "",
+        materialCode: i.materialCode,
+        materialName: i.materialName,
+        unit: i.unit,
+        qty: String(i.qty),
+        rate: String(i.rate),
+        gstRatePct: String(i.gstRatePct),
+      })),
+    );
+    setShowPurchaseModal(true);
+  }
+
+  function openNewVendorModal() {
+    setEditingVendor(null);
+    setVendorForm({
+      name: "",
+      gstin: "",
+      phone: "+91 ",
+      email: "",
+      address: "",
+      category: "Cement & Aggregates",
+    });
+    setShowVendorModal(true);
+  }
+
+  function openEditVendorModal(v: Vendor) {
+    setEditingVendor(v);
+    setVendorForm({
+      name: v.name,
+      gstin: v.gstin,
+      phone: v.phone,
+      email: v.email,
+      address: v.address,
+      category: v.category,
+    });
+    setShowVendorModal(true);
+  }
+
   function updateLine(idx: number, patch: Partial<LineDraft>) {
     setLines((prev) =>
       prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)),
@@ -218,46 +308,64 @@ export function PurchasePage({
     }
   }
 
-  async function handleCreatePurchase(e: React.FormEvent) {
+  async function handleSavePurchase(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
+    const payload = {
+      siteId: formSiteId || sites[0]?.id,
+      vendorId,
+      invoiceNumber,
+      invoiceDate,
+      gstMode,
+      invoiceFileId: uploadedFile?.id,
+      invoiceFileName: uploadedFile?.fileName,
+      notes,
+      autoPost,
+      items: lines.map((l) => ({
+        boqItemId: l.boqItemId || undefined,
+        materialCode: l.materialCode,
+        materialName: l.materialName,
+        unit: l.unit,
+        qty: Number(l.qty),
+        rate: Number(l.rate),
+        gstRatePct: Number(l.gstRatePct),
+      })),
+    };
     try {
-      const res = await apiRequest<{ purchase: PurchaseEntry }>("/api/purchases", {
-        method: "POST",
-        body: JSON.stringify({
-          siteId: formSiteId || sites[0]?.id,
-          vendorId,
-          invoiceNumber,
-          invoiceDate,
-          gstMode,
-          invoiceFileId: uploadedFile?.id,
-          invoiceFileName: uploadedFile?.fileName,
-          notes,
-          autoPost,
-          items: lines.map((l) => ({
-            boqItemId: l.boqItemId || undefined,
-            materialCode: l.materialCode,
-            materialName: l.materialName,
-            unit: l.unit,
-            qty: Number(l.qty),
-            rate: Number(l.rate),
-            gstRatePct: Number(l.gstRatePct),
-          })),
-        }),
-      });
-      setInvoiceNumber("");
-      setNotes("");
-      setUploadedFile(null);
+      if (editingPurchase) {
+        const res = await apiRequest<{ purchase: PurchaseEntry }>(
+          `/api/purchases/${editingPurchase.id}`,
+          { method: "PATCH", body: JSON.stringify(payload) },
+        );
+        setMsg(`Updated invoice ${res.purchase.invoiceNumber}.`);
+      } else {
+        const res = await apiRequest<{ purchase: PurchaseEntry }>("/api/purchases", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setMsg(
+          res.purchase.syncedRegisters
+            ? `Invoice ${res.purchase.invoiceNumber} posted & 4-Way Synced to Purchase Register, GST Register, Inventory & Accounts Ledger!`
+            : `Invoice ${res.purchase.invoiceNumber} submitted for Head Office approval.`,
+        );
+      }
       setShowPurchaseModal(false);
-      setMsg(
-        res.purchase.syncedRegisters
-          ? `Invoice ${res.purchase.invoiceNumber} posted & 4-Way Synced to Purchase Register, GST Register, Inventory & Accounts Ledger!`
-          : `Invoice ${res.purchase.invoiceNumber} submitted for Head Office approval.`,
-      );
       await loadAll();
     } catch (error: unknown) {
       setErr(error instanceof Error ? error.message : "Failed to save purchase");
+    }
+  }
+
+  async function handleDeletePurchase(p: PurchaseEntry) {
+    setErr("");
+    setMsg("");
+    try {
+      await apiRequest(`/api/purchases/${p.id}`, { method: "DELETE" });
+      setMsg(`Deleted unposted invoice ${p.invoiceNumber}.`);
+      await loadAll();
+    } catch (error: unknown) {
+      setErr(error instanceof Error ? error.message : "Delete failed");
     }
   }
 
@@ -278,28 +386,40 @@ export function PurchasePage({
     }
   }
 
-  async function handleCreateVendor(e: React.FormEvent) {
+  async function handleSaveVendor(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
     try {
-      const res = await apiRequest<{ vendor: Vendor }>("/api/vendors", {
-        method: "POST",
-        body: JSON.stringify(vendorForm),
-      });
+      if (editingVendor) {
+        await apiRequest(`/api/vendors/${editingVendor.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(vendorForm),
+        });
+        setMsg(`Updated vendor '${vendorForm.name}'.`);
+      } else {
+        const res = await apiRequest<{ vendor: Vendor }>("/api/vendors", {
+          method: "POST",
+          body: JSON.stringify(vendorForm),
+        });
+        setMsg(`Vendor '${res.vendor.name}' added to Vendor Master.`);
+      }
       setShowVendorModal(false);
-      setVendorForm({
-        name: "",
-        gstin: "",
-        phone: "+91 ",
-        email: "",
-        address: "",
-        category: "Cement & Aggregates",
-      });
-      setMsg(`Vendor '${res.vendor.name}' added to Vendor Master.`);
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to add vendor");
+      setErr(e instanceof Error ? e.message : "Failed to save vendor");
+    }
+  }
+
+  async function handleDeleteVendor(v: Vendor) {
+    setErr("");
+    setMsg("");
+    try {
+      await apiRequest(`/api/vendors/${v.id}`, { method: "DELETE" });
+      setMsg(`Deleted vendor '${v.name}'.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Delete vendor failed");
     }
   }
 
@@ -315,7 +435,7 @@ export function PurchasePage({
     <div className="space-y-6">
       <PageHeader
         title="1. Purchase Management, Inventory & Accounts 4-Way Sync"
-        subtitle="Multi-line invoice entry automatically updates Purchase Register, Internal GST Register, Site Inventory & Double-Entry Accounts Ledger."
+        subtitle="Add, edit, or post multi-line invoices — posting automatically updates Purchase Register, Internal GST Register, Inventory & Ledger."
         actions={
           <>
             <button
@@ -325,7 +445,13 @@ export function PurchasePage({
               <RefreshCw className="h-4 w-4" /> Refresh
             </button>
             <button
-              onClick={() => setShowPurchaseModal(true)}
+              onClick={openNewVendorModal}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              <Plus className="h-4 w-4" /> Add Vendor
+            </button>
+            <button
+              onClick={openNewPurchaseModal}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
             >
               <Plus className="h-4 w-4" /> New Purchase Invoice
@@ -393,7 +519,7 @@ export function PurchasePage({
                 <th className="px-4 py-3 text-right">GST</th>
                 <th className="px-4 py-3 text-right">Grand Total</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -428,24 +554,45 @@ export function PurchasePage({
                     />
                   </td>
                   <td className="px-4 py-3">
-                    {p.status === "SUBMITTED" && (
-                      <button
-                        onClick={() => handlePost(p.id)}
-                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                      >
-                        Post & 4-Sync
-                      </button>
-                    )}
-                    {p.invoiceFileId && (
-                      <a
-                        href={`/api/files/${p.invoiceFileId}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="ml-2 text-xs font-medium text-blue-600 hover:underline"
-                      >
-                        File
-                      </a>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {p.status !== "POSTED" && (
+                        <>
+                          <button
+                            onClick={() => openEditPurchaseModal(p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Edit3 className="h-3 w-3" /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeletePurchase(p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        </>
+                      )}
+                      {p.status === "SUBMITTED" && (
+                        <button
+                          onClick={() => handlePost(p.id)}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          Post & 4-Sync
+                        </button>
+                      )}
+                      {p.invoiceFileId && (
+                        <a
+                          href={`/api/files/${p.invoiceFileId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-medium text-blue-600 hover:underline"
+                        >
+                          File
+                        </a>
+                      )}
+                      {p.status === "POSTED" && !p.invoiceFileId && (
+                        <span className="text-xs text-slate-400">Locked (Synced)</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -679,7 +826,7 @@ export function PurchasePage({
         <div className="space-y-4">
           <div className="flex justify-end">
             <button
-              onClick={() => setShowVendorModal(true)}
+              onClick={openNewVendorModal}
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white"
             >
               <Plus className="h-4 w-4" /> Add Supplier / Vendor
@@ -689,16 +836,32 @@ export function PurchasePage({
             {vendors.map((v) => (
               <div
                 key={v.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
               >
-                <div className="font-bold text-slate-900">{v.name}</div>
-                <div className="mt-0.5 font-mono text-xs text-amber-700">
-                  GSTIN: {v.gstin}
+                <div>
+                  <div className="font-bold text-slate-900">{v.name}</div>
+                  <div className="mt-0.5 font-mono text-xs text-amber-700">
+                    GSTIN: {v.gstin}
+                  </div>
+                  <div className="mt-2 space-y-1 text-xs text-slate-600">
+                    <div>Category: {v.category}</div>
+                    <div>Phone: {v.phone}</div>
+                    <div>Address: {v.address}</div>
+                  </div>
                 </div>
-                <div className="mt-2 space-y-1 text-xs text-slate-600">
-                  <div>Category: {v.category}</div>
-                  <div>Phone: {v.phone}</div>
-                  <div>Address: {v.address}</div>
+                <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
+                  <button
+                    onClick={() => openEditVendorModal(v)}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-300 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Edit3 className="h-3 w-3" /> Edit
+                  </button>
+                  <button
+                    onClick={() => handleDeleteVendor(v)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3 w-3" /> Delete
+                  </button>
                 </div>
               </div>
             ))}
@@ -706,15 +869,19 @@ export function PurchasePage({
         </div>
       )}
 
-      {/* Multi-Line Purchase Invoice Builder Modal */}
+      {/* Multi-Line Purchase Invoice Modal (Create & Edit) */}
       <Modal
         open={showPurchaseModal}
         onClose={() => setShowPurchaseModal(false)}
-        title="New Purchase Invoice Entry"
+        title={
+          editingPurchase
+            ? `Edit Purchase Invoice — ${editingPurchase.invoiceNumber}`
+            : "New Purchase Invoice Entry"
+        }
         subtitle="Add multiple material lines; posting updates Purchase Register, GST Register, Inventory & Ledger automatically."
         maxWidth="max-w-4xl"
       >
-        <form onSubmit={handleCreatePurchase} className="space-y-4">
+        <form onSubmit={handleSavePurchase} className="space-y-4">
           <div className="grid gap-3 md:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -786,7 +953,6 @@ export function PurchasePage({
             </div>
           </div>
 
-          {/* Multi-Line Items */}
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase text-slate-600">
@@ -902,7 +1068,6 @@ export function PurchasePage({
             ))}
           </div>
 
-          {/* Live Summary & File Upload */}
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs">
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900">
               <FileUp className="h-4 w-4" />
@@ -923,14 +1088,20 @@ export function PurchasePage({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                checked={autoPost}
-                onChange={(e) => setAutoPost(e.target.checked)}
-              />
-              Immediately Post & Auto-Sync all 4 registers (Purchase, GST, Inventory, Ledger)
-            </label>
+            {!editingPurchase ? (
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={autoPost}
+                  onChange={(e) => setAutoPost(e.target.checked)}
+                />
+                Immediately Post & Auto-Sync all 4 registers (Purchase, GST, Inventory, Ledger)
+              </label>
+            ) : (
+              <span className="text-xs text-slate-500">
+                Save draft changes, then click Post & 4-Sync in table.
+              </span>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
@@ -943,21 +1114,25 @@ export function PurchasePage({
                 type="submit"
                 className="rounded-lg bg-amber-600 px-5 py-2 text-sm font-bold text-white hover:bg-amber-700"
               >
-                Submit Purchase Entry
+                {editingPurchase ? "Save Invoice Changes" : "Submit Purchase Entry"}
               </button>
             </div>
           </div>
         </form>
       </Modal>
 
-      {/* Add Vendor Modal */}
+      {/* Add / Edit Vendor Modal */}
       <Modal
         open={showVendorModal}
         onClose={() => setShowVendorModal(false)}
-        title="Add New Material Supplier / Vendor"
+        title={
+          editingVendor
+            ? `Edit Vendor — ${editingVendor.name}`
+            : "Add New Material Supplier / Vendor"
+        }
         maxWidth="max-w-lg"
       >
-        <form onSubmit={handleCreateVendor} className="space-y-3">
+        <form onSubmit={handleSaveVendor} className="space-y-3">
           <input
             placeholder="Vendor / Company Name"
             value={vendorForm.name}
@@ -1026,7 +1201,7 @@ export function PurchasePage({
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
             >
-              Save Vendor
+              {editingVendor ? "Save Vendor Changes" : "Save Vendor"}
             </button>
           </div>
         </form>

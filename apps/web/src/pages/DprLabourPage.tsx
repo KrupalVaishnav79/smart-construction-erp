@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Check, FileUp, Plus, Printer, X } from "lucide-react";
+import { Check, Edit3, FileUp, Plus, Printer, Trash2, X } from "lucide-react";
 import {
   LABOUR_CATEGORIES,
   type BoqItem,
@@ -14,9 +14,11 @@ import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 export function DprLabourPage({
   siteId,
   sites,
+  quickAction,
 }: {
   siteId: string;
   sites: Site[];
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
 }) {
   const [labour, setLabour] = useState<LabourAttendanceRecord[]>([]);
   const [summary, setSummary] = useState<{
@@ -30,9 +32,12 @@ export function DprLabourPage({
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Modals
+  // Modals (Create & Edit)
   const [showLabourModal, setShowLabourModal] = useState(false);
+  const [editingLabour, setEditingLabour] =
+    useState<LabourAttendanceRecord | null>(null);
   const [showDprModal, setShowDprModal] = useState(false);
+  const [editingDpr, setEditingDpr] = useState<DprReport | null>(null);
 
   // Mark labour form
   const [targetSiteId, setTargetSiteId] = useState(
@@ -84,33 +89,101 @@ export function DprLabourPage({
     loadAll();
   }, [siteId, sites.length]);
 
-  async function handleMarkLabour(e: React.FormEvent) {
+  useEffect(() => {
+    if (quickAction?.tab === "dpr") {
+      if (quickAction.modal === "labour") {
+        openNewLabour();
+      } else {
+        openNewDpr();
+      }
+    }
+  }, [quickAction?.nonce]);
+
+  function openNewLabour() {
+    setEditingLabour(null);
+    setWorkerName("");
+    setCategory("MASON");
+    setShift("FULL_DAY");
+    setDailyWage("850");
+    setOvertimeHours("0");
+    setShowLabourModal(true);
+  }
+
+  function openEditLabour(l: LabourAttendanceRecord) {
+    setEditingLabour(l);
+    setTargetSiteId(l.siteId);
+    setWorkerName(l.workerName);
+    setCategory(l.category);
+    setShift(l.shift);
+    setDailyWage(String(l.dailyWage));
+    setOvertimeHours(String(l.overtimeHours));
+    setShowLabourModal(true);
+  }
+
+  function openNewDpr() {
+    setEditingDpr(null);
+    setWorkSummary("");
+    setWeather("CLEAR");
+    setHindrances("");
+    setPhotoFileIds([]);
+    setShowDprModal(true);
+  }
+
+  function openEditDpr(d: DprReport) {
+    setEditingDpr(d);
+    setTargetSiteId(d.siteId);
+    setWorkSummary(d.workSummary);
+    setWeather(d.weather === "EXTREME_HEAT" ? "CLEAR" : d.weather);
+    setHindrances(d.hindrances ?? "");
+    setShowDprModal(true);
+  }
+
+  async function handleSaveLabour(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
     try {
-      await apiRequest("/api/labour/mark", {
-        method: "POST",
-        body: JSON.stringify({
-          siteId: targetSiteId || sites[0]?.id,
-          entries: [
-            {
-              workerName,
-              category,
-              shift,
-              overtimeHours: Number(overtimeHours || 0),
-              dailyWage: Number(dailyWage),
-            },
-          ],
-        }),
-      });
-      setWorkerName("");
+      if (editingLabour) {
+        await apiRequest(`/api/labour/${editingLabour.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            workerName,
+            category,
+            shift,
+            overtimeHours: Number(overtimeHours || 0),
+            dailyWage: Number(dailyWage),
+          }),
+        });
+        setMsg(`Updated labour record for ${workerName}.`);
+      } else {
+        await apiRequest("/api/labour/mark", {
+          method: "POST",
+          body: JSON.stringify({
+            siteId: targetSiteId || sites[0]?.id,
+            entries: [
+              {
+                workerName,
+                category,
+                shift,
+                overtimeHours: Number(overtimeHours || 0),
+                dailyWage: Number(dailyWage),
+              },
+            ],
+          }),
+        });
+        setMsg("Labour attendance marked & category summary updated.");
+      }
       setShowLabourModal(false);
-      setMsg("Labour attendance marked & category summary updated.");
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to mark labour");
+      setErr(e instanceof Error ? e.message : "Failed to save labour");
     }
+  }
+
+  async function handleDeleteLabour(l: LabourAttendanceRecord) {
+    await apiRequest(`/api/labour/${l.id}`, { method: "DELETE" });
+    setMsg(`Deleted labour record for ${l.workerName}.`);
+    await loadAll();
   }
 
   async function handleDprPhoto(e: React.ChangeEvent<HTMLInputElement>) {
@@ -124,58 +197,72 @@ export function DprLabourPage({
     }
   }
 
-  async function handleSubmitDpr(e: React.FormEvent) {
+  async function handleSaveDpr(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
     const linkedBoq = boqItems.find((b) => b.id === dprBoqId);
     try {
-      const res = await apiRequest<{ dpr: DprReport }>("/api/dprs", {
-        method: "POST",
-        body: JSON.stringify({
-          siteId: targetSiteId || sites[0]?.id,
-          weather,
-          workSummary,
-          activities: [
-            {
-              activityName,
-              locationArea,
-              quantityDone: Number(quantityDone || 0),
-              unit,
-              progressPct: 80,
-            },
-          ],
-          materialsUsed:
-            linkedBoq && Number(dprMatQty) > 0
-              ? [
-                  {
-                    boqItemId: linkedBoq.id,
-                    materialName: linkedBoq.materialName,
-                    qty: Number(dprMatQty),
-                    unit: linkedBoq.unit,
-                  },
-                ]
-              : [],
-          machineryUsed: machineryInput
-            .split(",")
-            .map((x) => x.trim())
-            .filter(Boolean),
-          hindrances: hindrances || undefined,
-          photoFileIds,
-        }),
-      });
-      setWorkSummary("");
-      setDprMatQty("");
-      setHindrances("");
-      setPhotoFileIds([]);
+      if (editingDpr) {
+        await apiRequest(`/api/dprs/${editingDpr.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            weather,
+            workSummary,
+            hindrances: hindrances || undefined,
+          }),
+        });
+        setMsg("DPR updated.");
+      } else {
+        const res = await apiRequest<{ dpr: DprReport }>("/api/dprs", {
+          method: "POST",
+          body: JSON.stringify({
+            siteId: targetSiteId || sites[0]?.id,
+            weather,
+            workSummary,
+            activities: [
+              {
+                activityName,
+                locationArea,
+                quantityDone: Number(quantityDone || 0),
+                unit,
+                progressPct: 80,
+              },
+            ],
+            materialsUsed:
+              linkedBoq && Number(dprMatQty) > 0
+                ? [
+                    {
+                      boqItemId: linkedBoq.id,
+                      materialName: linkedBoq.materialName,
+                      qty: Number(dprMatQty),
+                      unit: linkedBoq.unit,
+                    },
+                  ]
+                : [],
+            machineryUsed: machineryInput
+              .split(",")
+              .map((x) => x.trim())
+              .filter(Boolean),
+            hindrances: hindrances || undefined,
+            photoFileIds,
+          }),
+        });
+        setMsg(
+          `DPR submitted for ${res.dpr.siteName} (${res.dpr.totalLabourCount} deployed workers) — instantly visible at Head Office!`,
+        );
+      }
       setShowDprModal(false);
-      setMsg(
-        `DPR submitted for ${res.dpr.siteName} (${res.dpr.totalLabourCount} deployed workers) — instantly visible at Head Office!`,
-      );
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "DPR submission failed");
+      setErr(e instanceof Error ? e.message : "DPR save failed");
     }
+  }
+
+  async function handleDeleteDpr(id: string) {
+    await apiRequest(`/api/dprs/${id}`, { method: "DELETE" });
+    setMsg("Deleted DPR entry.");
+    await loadAll();
   }
 
   async function handleReviewDpr(id: string, status: "APPROVED" | "RETURNED") {
@@ -194,17 +281,17 @@ export function DprLabourPage({
     <div className="space-y-6">
       <PageHeader
         title="6. Labour Attendance & Daily Progress Report (DPR)"
-        subtitle="Category-wise labour muster roll, daily wages, site DPR submission with photos & machinery, and instant Head Office availability."
+        subtitle="Add, edit, or delete category-wise labour muster entries and site DPRs with instant Head Office availability."
         actions={
           <>
             <button
-              onClick={() => setShowLabourModal(true)}
+              onClick={openNewLabour}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800"
             >
               <Plus className="h-4 w-4" /> Mark Labour
             </button>
             <button
-              onClick={() => setShowDprModal(true)}
+              onClick={openNewDpr}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
             >
               <Plus className="h-4 w-4" /> Submit Site DPR
@@ -250,6 +337,7 @@ export function DprLabourPage({
                 <th className="px-3 py-2.5">Shift</th>
                 <th className="px-3 py-2.5 text-right">OT Hrs</th>
                 <th className="px-3 py-2.5 text-right">Total Wage</th>
+                <th className="px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -261,6 +349,22 @@ export function DprLabourPage({
                   <td className="px-3 py-2.5 text-right">{l.overtimeHours}</td>
                   <td className="px-3 py-2.5 text-right font-bold">
                     {formatInr(l.totalWage)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <div className="inline-flex gap-1.5">
+                      <button
+                        onClick={() => openEditLabour(l)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700"
+                      >
+                        <Edit3 className="h-3 w-3" /> Edit
+                      </button>
+                      <button
+                        onClick={() => handleDeleteLabour(l)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -286,13 +390,25 @@ export function DprLabourPage({
                   {d.totalLabourCount}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={d.status} />
                 <button
                   onClick={() => setPrintDpr(d)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold"
                 >
                   <Printer className="h-3 w-3" /> Print DPR
+                </button>
+                <button
+                  onClick={() => openEditDpr(d)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold"
+                >
+                  <Edit3 className="h-3 w-3" /> Edit
+                </button>
+                <button
+                  onClick={() => handleDeleteDpr(d.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700"
+                >
+                  <Trash2 className="h-3 w-3" /> Delete
                 </button>
                 {d.status === "SUBMITTED" && (
                   <>
@@ -326,25 +442,31 @@ export function DprLabourPage({
         ))}
       </div>
 
-      {/* Mark Labour Modal */}
+      {/* Mark / Edit Labour Modal */}
       <Modal
         open={showLabourModal}
         onClose={() => setShowLabourModal(false)}
-        title="Mark Daily Labour Attendance"
+        title={
+          editingLabour
+            ? `Edit Labour Record — ${editingLabour.workerName}`
+            : "Mark Daily Labour Attendance"
+        }
       >
-        <form onSubmit={handleMarkLabour} className="space-y-3">
+        <form onSubmit={handleSaveLabour} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <select
-              value={targetSiteId}
-              onChange={(e) => setTargetSiteId(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            {!editingLabour && (
+              <select
+                value={targetSiteId}
+                onChange={(e) => setTargetSiteId(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               placeholder="Worker Name"
               value={workerName}
@@ -401,71 +523,77 @@ export function DprLabourPage({
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
             >
-              Save Labour Attendance
+              {editingLabour ? "Save Changes" : "Save Labour Attendance"}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Submit DPR Modal */}
+      {/* Submit / Edit DPR Modal */}
       <Modal
         open={showDprModal}
         onClose={() => setShowDprModal(false)}
-        title="Submit Daily Progress Report (DPR)"
+        title={
+          editingDpr
+            ? `Edit DPR — ${editingDpr.siteName} (${editingDpr.reportDate})`
+            : "Submit Daily Progress Report (DPR)"
+        }
         subtitle="Automatically pulls today's site labour deployment and updates Head Office DPR feed."
       >
-        <form onSubmit={handleSubmitDpr} className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <select
-              value={targetSiteId}
-              onChange={(e) => setTargetSiteId(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={weather}
-              onChange={(e) =>
-                setWeather(e.target.value as "CLEAR" | "CLOUDY" | "RAINY")
-              }
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              <option value="CLEAR">Weather: Clear</option>
-              <option value="CLOUDY">Weather: Cloudy</option>
-              <option value="RAINY">Weather: Rainy</option>
-            </select>
-            <input
-              placeholder="Primary Activity"
-              value={activityName}
-              onChange={(e) => setActivityName(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <div className="flex gap-1">
+        <form onSubmit={handleSaveDpr} className="space-y-3">
+          {!editingDpr && (
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                value={targetSiteId}
+                onChange={(e) => setTargetSiteId(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={weather}
+                onChange={(e) =>
+                  setWeather(e.target.value as "CLEAR" | "CLOUDY" | "RAINY")
+                }
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                <option value="CLEAR">Weather: Clear</option>
+                <option value="CLOUDY">Weather: Cloudy</option>
+                <option value="RAINY">Weather: Rainy</option>
+              </select>
               <input
-                placeholder="Area"
-                value={locationArea}
-                onChange={(e) => setLocationArea(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
+                placeholder="Primary Activity"
+                value={activityName}
+                onChange={(e) => setActivityName(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
-              <input
-                type="number"
-                placeholder="Qty"
-                value={quantityDone}
-                onChange={(e) => setQuantityDone(e.target.value)}
-                className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-              />
-              <input
-                placeholder="Unit"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                className="w-16 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-              />
+              <div className="flex gap-1">
+                <input
+                  placeholder="Area"
+                  value={locationArea}
+                  onChange={(e) => setLocationArea(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  placeholder="Qty"
+                  value={quantityDone}
+                  onChange={(e) => setQuantityDone(e.target.value)}
+                  className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
+                />
+                <input
+                  placeholder="Unit"
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  className="w-16 rounded-lg border border-slate-300 px-2 py-2 text-sm"
+                />
+              </div>
             </div>
-          </div>
+          )}
           <textarea
             rows={2}
             placeholder="Daily work completed summary..."
@@ -474,40 +602,44 @@ export function DprLabourPage({
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             required
           />
-          <div className="grid grid-cols-2 gap-3">
-            <select
-              value={dprBoqId}
-              onChange={(e) => setDprBoqId(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2 py-2 text-xs"
-            >
-              <option value="">Optional: Link Material Consumed to BOQ</option>
-              {boqItems.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.materialName} ({b.unit})
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              placeholder="Material Qty Used Today"
-              value={dprMatQty}
-              onChange={(e) => setDprMatQty(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <input
-              placeholder="Machinery Used (comma separated)"
-              value={machineryInput}
-              onChange={(e) => setMachineryInput(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            />
-            <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">
-              <FileUp className="h-3.5 w-3.5" />
-              Attach Site Photo ({photoFileIds.length})
-              <input type="file" className="hidden" onChange={handleDprPhoto} />
-            </label>
-          </div>
+          {!editingDpr && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={dprBoqId}
+                  onChange={(e) => setDprBoqId(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-2 py-2 text-xs"
+                >
+                  <option value="">Optional: Link Material Consumed to BOQ</option>
+                  {boqItems.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.materialName} ({b.unit})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  placeholder="Material Qty Used Today"
+                  value={dprMatQty}
+                  onChange={(e) => setDprMatQty(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  placeholder="Machinery Used (comma separated)"
+                  value={machineryInput}
+                  onChange={(e) => setMachineryInput(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+                <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">
+                  <FileUp className="h-3.5 w-3.5" />
+                  Attach Site Photo ({photoFileIds.length})
+                  <input type="file" className="hidden" onChange={handleDprPhoto} />
+                </label>
+              </div>
+            </>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -520,7 +652,7 @@ export function DprLabourPage({
               type="submit"
               className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-bold text-white"
             >
-              Submit DPR
+              {editingDpr ? "Save DPR" : "Submit DPR"}
             </button>
           </div>
         </form>

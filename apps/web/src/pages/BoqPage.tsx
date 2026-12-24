@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertOctagon, Edit3, Plus } from "lucide-react";
+import { AlertOctagon, Edit3, Plus, Trash2 } from "lucide-react";
 import type { BoqItem, MaterialConsumptionEntry, Site } from "@erp/shared";
 import { apiRequest, formatInr } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
@@ -16,9 +16,11 @@ interface EnrichedBoq extends BoqItem {
 export function BoqPage({
   siteId,
   sites,
+  quickAction,
 }: {
   siteId: string;
   sites: Site[];
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
 }) {
   const [items, setItems] = useState<EnrichedBoq[]>([]);
   const [history, setHistory] = useState<MaterialConsumptionEntry[]>([]);
@@ -71,6 +73,12 @@ export function BoqPage({
     loadAll();
   }, [siteId, sites.length]);
 
+  useEffect(() => {
+    if (quickAction?.tab === "boq") {
+      openNewBoqModal();
+    }
+  }, [quickAction?.nonce]);
+
   function openNewBoqModal() {
     setEditingBoq(null);
     setItemCode("");
@@ -92,6 +100,18 @@ export function BoqPage({
     setApprovedRate(String(b.approvedRate));
     setAlertThresholdPct(String(b.alertThresholdPct));
     setShowBoqModal(true);
+  }
+
+  async function handleDeleteBoq(b: EnrichedBoq) {
+    setErr("");
+    setMsg("");
+    try {
+      await apiRequest(`/api/boq/${b.id}`, { method: "DELETE" });
+      setMsg(`Deleted BOQ item '${b.materialName}'.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to delete BOQ item");
+    }
   }
 
   async function handleRecordConsumption(e: React.FormEvent) {
@@ -267,7 +287,7 @@ export function BoqPage({
               <th className="px-4 py-3 text-right">Stock in Hand</th>
               <th className="px-4 py-3">Utilization</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Edit</th>
+              <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -322,13 +342,20 @@ export function BoqPage({
                   />
                 </td>
                 <td className="px-4 py-3">
-                  <button
-                    onClick={() => openEditBoqModal(b)}
-                    className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
-                    title="Revise BOQ"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => openEditBoqModal(b)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Edit3 className="h-3 w-3" /> Edit
+                    </button>
+                    <button
+                      onClick={() => handleDeleteBoq(b)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3 w-3" /> Delete
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

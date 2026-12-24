@@ -277,6 +277,38 @@ export function createTenderRouter(store: ErpStore, config: AppConfig): Router {
     res.status(201).json({ record: { ...record, expiryInfo } });
   });
 
+  router.patch("/tenders/:id", requireAuth, requirePermission("tender:write"), async (req, res) => {
+    const parsed = createTenderSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid tender update" });
+      return;
+    }
+    const updated = await store.updateById<Tender>("tenders", String(req.params.id), (cur) => ({
+      ...cur,
+      ...parsed.data,
+      updatedAt: nowIso(),
+    }));
+    if (!updated) {
+      res.status(404).json({ error: "Tender not found" });
+      return;
+    }
+    res.json({
+      tender: {
+        ...updated,
+        checklistSummary: evaluateTenderChecklist(updated.checklist),
+      },
+    });
+  });
+
+  router.delete("/tenders/:id", requireAuth, requirePermission("tender:write"), async (req, res) => {
+    const ok = await store.deleteById("tenders", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Tender not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   router.post("/bg-emd/:id/release", requireAuth, requirePermission("tender:write"), async (req, res) => {
     const updated = await store.updateById<BgEmdRecord>(
       "bg_emd",
@@ -288,6 +320,33 @@ export function createTenderRouter(store: ErpStore, config: AppConfig): Router {
       return;
     }
     res.json({ record: { ...updated, expiryInfo: evaluateBgEmdExpiry(updated) } });
+  });
+
+  router.patch("/bg-emd/:id", requireAuth, requirePermission("tender:write"), async (req, res) => {
+    const parsed = createBgEmdSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid BG/EMD update" });
+      return;
+    }
+    const updated = await store.updateById<BgEmdRecord>(
+      "bg_emd",
+      String(req.params.id),
+      (cur) => ({ ...cur, ...parsed.data }),
+    );
+    if (!updated) {
+      res.status(404).json({ error: "BG/EMD record not found" });
+      return;
+    }
+    res.json({ record: { ...updated, expiryInfo: evaluateBgEmdExpiry(updated) } });
+  });
+
+  router.delete("/bg-emd/:id", requireAuth, requirePermission("tender:write"), async (req, res) => {
+    const ok = await store.deleteById("bg_emd", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "BG/EMD record not found" });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   return router;

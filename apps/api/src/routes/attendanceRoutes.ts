@@ -403,5 +403,55 @@ export function createAttendanceRouter(store: ErpStore, config: AppConfig): Rout
     res.json({ attendance: updated });
   });
 
+  router.post("/manual", requireAuth, requirePermission("attendance:manage"), async (req, res) => {
+    const userId = String(req.body?.userId ?? "");
+    const siteId = String(req.body?.siteId ?? "");
+    const attendanceDate = String(req.body?.attendanceDate ?? todayIso());
+    const workedHours = Number(req.body?.workedHours ?? 8);
+    const notes = typeof req.body?.notes === "string" ? req.body.notes : "Manual HR entry";
+
+    const [user, site] = await Promise.all([
+      store.findById<UserRecord>("users", userId),
+      store.findById<Site>("sites", siteId),
+    ]);
+    if (!user || !site) {
+      res.status(404).json({ error: "Employee or Site not found" });
+      return;
+    }
+    const ev = evaluateAttendanceStatus(workedHours);
+    const record: StaffAttendance = {
+      id: newId("att"),
+      userId: user.id,
+      userName: user.name,
+      employeeCode: user.employeeCode,
+      siteId: site.id,
+      siteName: site.name,
+      attendanceDate,
+      punchInAt: `${attendanceDate}T09:00:00.000Z`,
+      punchOutAt: `${attendanceDate}T17:00:00.000Z`,
+      punchInLat: site.latitude,
+      punchInLng: site.longitude,
+      punchOutLat: site.latitude,
+      punchOutLng: site.longitude,
+      distanceFromSiteMeters: 0,
+      withinGeofence: true,
+      workedHours: ev.workedHours,
+      overtimeHours: ev.overtimeHours,
+      status: ev.status,
+      notes,
+    };
+    await store.insert("staff_attendance", record);
+    res.status(201).json({ attendance: record });
+  });
+
+  router.delete("/:id", requireAuth, requirePermission("attendance:manage"), async (req, res) => {
+    const ok = await store.deleteById("staff_attendance", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Attendance record not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   return router;
 }

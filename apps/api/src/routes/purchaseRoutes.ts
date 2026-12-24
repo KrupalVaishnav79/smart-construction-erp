@@ -176,6 +176,80 @@ export function createPurchaseRouter(store: ErpStore, config: AppConfig): Router
     },
   );
 
+  router.patch("/purchases/:id", requireAuth, requirePermission("purchase:create"), async (req, res) => {
+    const parsed = purchaseInputSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid purchase update" });
+      return;
+    }
+    const existing = await store.findById<PurchaseEntry>("purchases", String(req.params.id));
+    if (!existing) {
+      res.status(404).json({ error: "Purchase not found" });
+      return;
+    }
+    if (existing.status === "POSTED" || existing.syncedRegisters) {
+      res.status(409).json({ error: "Posted purchase synced to accounts ledger cannot be edited" });
+      return;
+    }
+
+    let vendorName = existing.vendorName;
+    let vendorGstin = existing.vendorGstin;
+    const nextVendorId = parsed.data.vendorId ?? existing.vendorId;
+    if (parsed.data.vendorId) {
+      const v = await store.findById<Vendor>("vendors", parsed.data.vendorId);
+      if (!v) {
+        res.status(404).json({ error: "Vendor not found" });
+        return;
+      }
+      vendorName = v.name;
+      vendorGstin = v.gstin;
+    }
+
+    const nextGstMode = parsed.data.gstMode ?? existing.gstMode;
+    const nextRawItems = parsed.data.items ?? existing.items;
+    const totals = calculatePurchaseTotals(nextRawItems, nextGstMode);
+
+    const updated = await store.updateById<PurchaseEntry>(
+      "purchases",
+      existing.id,
+      (cur) => ({
+        ...cur,
+        siteId: parsed.data.siteId ?? cur.siteId,
+        vendorId: nextVendorId,
+        vendorName,
+        vendorGstin,
+        invoiceNumber: parsed.data.invoiceNumber?.trim() ?? cur.invoiceNumber,
+        invoiceDate: parsed.data.invoiceDate ?? cur.invoiceDate,
+        gstMode: nextGstMode,
+        invoiceFileId: parsed.data.invoiceFileId ?? cur.invoiceFileId,
+        invoiceFileName: parsed.data.invoiceFileName ?? cur.invoiceFileName,
+        notes: parsed.data.notes ?? cur.notes,
+        items: totals.items,
+        subtotal: totals.subtotal,
+        cgstTotal: totals.cgstTotal,
+        sgstTotal: totals.sgstTotal,
+        igstTotal: totals.igstTotal,
+        totalGst: totals.totalGst,
+        grandTotal: totals.grandTotal,
+      }),
+    );
+    res.json({ purchase: updated });
+  });
+
+  router.delete("/purchases/:id", requireAuth, requirePermission("purchase:create"), async (req, res) => {
+    const existing = await store.findById<PurchaseEntry>("purchases", String(req.params.id));
+    if (!existing) {
+      res.status(404).json({ error: "Purchase not found" });
+      return;
+    }
+    if (existing.status === "POSTED" || existing.syncedRegisters) {
+      res.status(409).json({ error: "Posted purchase synced to accounts ledger cannot be deleted" });
+      return;
+    }
+    await store.deleteById("purchases", existing.id);
+    res.json({ ok: true });
+  });
+
   router.get("/registers/purchase", requireAuth, requirePermission("purchase:read"), async (req, res) => {
     const siteId = typeof req.query.siteId === "string" ? req.query.siteId : undefined;
     const records = await store.findAll<PurchaseRegisterRecord>(

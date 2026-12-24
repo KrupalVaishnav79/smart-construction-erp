@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Calculator, FileText, Plus, Printer, Users } from "lucide-react";
+import { Calculator, Edit3, FileText, Plus, Printer, Trash2, Users } from "lucide-react";
 import {
   calculateContractorBill,
   calculateMeasurementQty,
@@ -15,9 +15,11 @@ import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 export function BillingPage({
   siteId,
   sites,
+  quickAction,
 }: {
   siteId: string;
   sites: Site[];
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
 }) {
   const [subTab, setSubTab] = useState<"measurements" | "bills" | "masters">(
     "measurements",
@@ -31,10 +33,13 @@ export function BillingPage({
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Modals
+  // Modals (Create & Edit)
   const [showMeasModal, setShowMeasModal] = useState(false);
+  const [editingMeas, setEditingMeas] = useState<SiteMeasurement | null>(null);
   const [showContractorModal, setShowContractorModal] = useState(false);
+  const [editingContractor, setEditingContractor] = useState<Contractor | null>(null);
   const [showWoModal, setShowWoModal] = useState(false);
+  const [editingWo, setEditingWo] = useState<ContractorWorkOrder | null>(null);
 
   // Measurement form
   const [mWorkOrderId, setMWorkOrderId] = useState("");
@@ -101,6 +106,98 @@ export function BillingPage({
     loadAll();
   }, [siteId, sites.length]);
 
+  useEffect(() => {
+    if (quickAction?.tab === "billing") {
+      if (quickAction.modal === "contractor") {
+        setSubTab("masters");
+        openNewContractor();
+      } else {
+        openNewMeasurement();
+      }
+    }
+  }, [quickAction?.nonce]);
+
+  function openNewMeasurement() {
+    setEditingMeas(null);
+    setLocationDesc("");
+    setLength("");
+    setBreadth("");
+    setHeight("1");
+    setShowMeasModal(true);
+  }
+
+  function openEditMeasurement(m: SiteMeasurement) {
+    setEditingMeas(m);
+    setMWorkOrderId(m.workOrderId);
+    setLocationDesc(m.locationDesc);
+    setLength(String(m.length ?? ""));
+    setBreadth(String(m.breadth ?? ""));
+    setHeight(String(m.height ?? 1));
+    setShowMeasModal(true);
+  }
+
+  function openNewContractor() {
+    setEditingContractor(null);
+    setCForm({
+      name: "",
+      trade: "RCC & Masonry",
+      phone: "+91 ",
+      pan: "",
+      gstin: "",
+      defaultRetentionPct: "5",
+      defaultTdsPct: "2",
+      mobilizationAdvanceBalance: "50000",
+    });
+    setShowContractorModal(true);
+  }
+
+  function openEditContractor(c: Contractor) {
+    setEditingContractor(c);
+    setCForm({
+      name: c.name,
+      trade: c.trade,
+      phone: c.phone,
+      pan: c.pan,
+      gstin: c.gstin ?? "",
+      defaultRetentionPct: String(c.defaultRetentionPct),
+      defaultTdsPct: String(c.defaultTdsPct),
+      mobilizationAdvanceBalance: String(c.mobilizationAdvanceBalance),
+    });
+    setShowContractorModal(true);
+  }
+
+  function openNewWo() {
+    setEditingWo(null);
+    setWoForm({
+      siteId: siteId !== "ALL" ? siteId : sites[0]?.id ?? "",
+      contractorId: contractors[0]?.id ?? "",
+      itemCode: "",
+      description: "",
+      unit: "Sq.m",
+      approvedRate: "320",
+      retentionPct: "5",
+      tdsPct: "2",
+      advanceRecoveryPct: "10",
+    });
+    setShowWoModal(true);
+  }
+
+  function openEditWo(wo: ContractorWorkOrder) {
+    setEditingWo(wo);
+    setWoForm({
+      siteId: wo.siteId,
+      contractorId: wo.contractorId,
+      itemCode: wo.itemCode,
+      description: wo.description,
+      unit: wo.unit,
+      approvedRate: String(wo.approvedRate),
+      retentionPct: String(wo.retentionPct),
+      tdsPct: String(wo.tdsPct),
+      advanceRecoveryPct: String(wo.advanceRecoveryPct),
+    });
+    setShowWoModal(true);
+  }
+
   const previewMeasQty = calculateMeasurementQty({
     length: Number(length || 0),
     breadth: Number(breadth || 0),
@@ -140,42 +237,69 @@ export function BillingPage({
     });
   })();
 
-  async function handleSubmitMeasurement(e: React.FormEvent) {
+  async function handleSaveMeasurement(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
     const wo = workOrders.find((w) => w.id === mWorkOrderId);
-    if (!wo) {
+    if (!wo && !editingMeas) {
       setErr("Select a valid Work Order");
       return;
     }
     try {
-      const res = await apiRequest<{ measurement: SiteMeasurement }>(
-        "/api/measurements",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            siteId: wo.siteId,
-            contractorId: wo.contractorId,
-            workOrderId: wo.id,
-            measurementDate: new Date().toISOString().slice(0, 10),
-            locationDesc,
-            length: Number(length),
-            breadth: Number(breadth),
-            height: Number(height || 1),
-          }),
-        },
-      );
-      setLocationDesc("");
-      setLength("");
-      setBreadth("");
+      if (editingMeas) {
+        const res = await apiRequest<{ measurement: SiteMeasurement }>(
+          `/api/measurements/${editingMeas.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({
+              locationDesc,
+              length: Number(length),
+              breadth: Number(breadth),
+              height: Number(height || 1),
+            }),
+          },
+        );
+        setMsg(
+          `Updated measurement (${res.measurement.computedQty} ${res.measurement.unit}).`,
+        );
+      } else {
+        const res = await apiRequest<{ measurement: SiteMeasurement }>(
+          "/api/measurements",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              siteId: wo!.siteId,
+              contractorId: wo!.contractorId,
+              workOrderId: wo!.id,
+              measurementDate: new Date().toISOString().slice(0, 10),
+              locationDesc,
+              length: Number(length),
+              breadth: Number(breadth),
+              height: Number(height || 1),
+            }),
+          },
+        );
+        setMsg(
+          `Measurement saved (${res.measurement.computedQty} ${res.measurement.unit}). Select it below to auto-generate bill.`,
+        );
+      }
       setShowMeasModal(false);
-      setMsg(
-        `Measurement saved (${res.measurement.computedQty} ${res.measurement.unit}). Select it below to auto-generate bill.`,
-      );
       await loadAll();
     } catch (error: unknown) {
       setErr(error instanceof Error ? error.message : "Measurement failed");
+    }
+  }
+
+  async function handleDeleteMeasurement(m: SiteMeasurement) {
+    setErr("");
+    setMsg("");
+    try {
+      await apiRequest(`/api/measurements/${m.id}`, { method: "DELETE" });
+      setMsg("Deleted measurement.");
+      await loadAll();
+    } catch (error: unknown) {
+      setErr(error instanceof Error ? error.message : "Delete failed");
     }
   }
 
@@ -223,55 +347,93 @@ export function BillingPage({
     }
   }
 
-  async function handleCreateContractor(e: React.FormEvent) {
+  async function handleSaveContractor(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
+    const payload = {
+      name: cForm.name,
+      trade: cForm.trade,
+      phone: cForm.phone,
+      pan: cForm.pan.toUpperCase(),
+      gstin: cForm.gstin.toUpperCase() || undefined,
+      defaultRetentionPct: Number(cForm.defaultRetentionPct),
+      defaultTdsPct: Number(cForm.defaultTdsPct),
+      mobilizationAdvanceBalance: Number(cForm.mobilizationAdvanceBalance),
+    };
     try {
-      const res = await apiRequest<{ contractor: Contractor }>("/api/contractors", {
-        method: "POST",
-        body: JSON.stringify({
-          name: cForm.name,
-          trade: cForm.trade,
-          phone: cForm.phone,
-          pan: cForm.pan.toUpperCase(),
-          gstin: cForm.gstin.toUpperCase() || undefined,
-          defaultRetentionPct: Number(cForm.defaultRetentionPct),
-          defaultTdsPct: Number(cForm.defaultTdsPct),
-          mobilizationAdvanceBalance: Number(cForm.mobilizationAdvanceBalance),
-        }),
-      });
+      if (editingContractor) {
+        await apiRequest(`/api/contractors/${editingContractor.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Updated contractor '${cForm.name}'.`);
+      } else {
+        const res = await apiRequest<{ contractor: Contractor }>("/api/contractors", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Added contractor '${res.contractor.name}'.`);
+      }
       setShowContractorModal(false);
-      setMsg(`Added contractor '${res.contractor.name}'.`);
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to create contractor");
+      setErr(e instanceof Error ? e.message : "Failed to save contractor");
     }
   }
 
-  async function handleCreateWorkOrder(e: React.FormEvent) {
+  async function handleDeleteContractor(c: Contractor) {
+    try {
+      await apiRequest(`/api/contractors/${c.id}`, { method: "DELETE" });
+      setMsg(`Deleted contractor '${c.name}'.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Delete contractor failed");
+    }
+  }
+
+  async function handleSaveWorkOrder(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
+    const payload = {
+      ...woForm,
+      approvedRate: Number(woForm.approvedRate),
+      retentionPct: Number(woForm.retentionPct),
+      tdsPct: Number(woForm.tdsPct),
+      advanceRecoveryPct: Number(woForm.advanceRecoveryPct),
+    };
     try {
-      const res = await apiRequest<{ workOrder: ContractorWorkOrder }>(
-        "/api/work-orders",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            ...woForm,
-            approvedRate: Number(woForm.approvedRate),
-            retentionPct: Number(woForm.retentionPct),
-            tdsPct: Number(woForm.tdsPct),
-            advanceRecoveryPct: Number(woForm.advanceRecoveryPct),
-          }),
-        },
-      );
+      if (editingWo) {
+        await apiRequest(`/api/work-orders/${editingWo.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Updated Work Order ${woForm.itemCode}.`);
+      } else {
+        const res = await apiRequest<{ workOrder: ContractorWorkOrder }>(
+          "/api/work-orders",
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        );
+        setMsg(`Created BOQ Work Order ${res.workOrder.itemCode}.`);
+      }
       setShowWoModal(false);
-      setMsg(`Created BOQ Work Order ${res.workOrder.itemCode}.`);
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to create work order");
+      setErr(e instanceof Error ? e.message : "Failed to save work order");
+    }
+  }
+
+  async function handleDeleteWo(wo: ContractorWorkOrder) {
+    try {
+      await apiRequest(`/api/work-orders/${wo.id}`, { method: "DELETE" });
+      setMsg(`Deleted Work Order ${wo.itemCode}.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Delete work order failed");
     }
   }
 
@@ -279,14 +441,28 @@ export function BillingPage({
     <div className="space-y-6">
       <PageHeader
         title="2. Contractor Billing, Measurement Book & Work Orders"
-        subtitle="Site Engineers enter L×B×H measurements -> Software auto-fetches approved BOQ rates, calculates deductions, and generates RA Bills."
+        subtitle="Add & edit site measurements, contractors, and approved BOQ rates — generate printable RA Bills with automatic deductions."
         actions={
-          <button
-            onClick={() => setShowMeasModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
-          >
-            <Plus className="h-4 w-4" /> Record Site Measurement
-          </button>
+          <>
+            <button
+              onClick={openNewContractor}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              <Users className="h-4 w-4" /> Add Contractor
+            </button>
+            <button
+              onClick={openNewWo}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              <Plus className="h-4 w-4" /> Add Work Order
+            </button>
+            <button
+              onClick={openNewMeasurement}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" /> Record Measurement
+            </button>
+          </>
         }
       />
 
@@ -386,6 +562,7 @@ export function BillingPage({
                   <th className="px-4 py-3">Dimensions</th>
                   <th className="px-4 py-3 text-right">Computed Qty</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -411,6 +588,26 @@ export function BillingPage({
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={m.status} />
+                    </td>
+                    <td className="px-4 py-3">
+                      {m.status === "SUBMITTED" ? (
+                        <div className="flex gap-1.5">
+                          <button
+                            onClick={() => openEditMeasurement(m)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700"
+                          >
+                            <Edit3 className="h-3 w-3" /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeleteMeasurement(m)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">Billed</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -490,37 +687,38 @@ export function BillingPage({
 
       {subTab === "masters" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              onClick={() => setShowContractorModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800"
-            >
-              <Users className="h-4 w-4" /> Add Contractor
-            </button>
-            <button
-              onClick={() => setShowWoModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white"
-            >
-              <Plus className="h-4 w-4" /> Add BOQ Rate Work Order
-            </button>
-          </div>
-
           <div className="grid gap-4 md:grid-cols-2">
             {contractors.map((c) => (
               <div
                 key={c.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-sm"
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-sm"
               >
-                <div className="font-bold text-slate-900">{c.name}</div>
-                <div className="text-xs text-slate-500">
-                  {c.trade} · PAN: {c.pan} · {c.phone}
+                <div>
+                  <div className="font-bold text-slate-900">{c.name}</div>
+                  <div className="text-xs text-slate-500">
+                    {c.trade} · PAN: {c.pan} · {c.phone}
+                  </div>
+                  <div className="mt-2 text-xs text-slate-700">
+                    Mobilization Advance Balance:{" "}
+                    <strong className="text-amber-700">
+                      {formatInr(c.mobilizationAdvanceBalance)}
+                    </strong>{" "}
+                    · Retention {c.defaultRetentionPct}% · TDS {c.defaultTdsPct}%
+                  </div>
                 </div>
-                <div className="mt-2 text-xs text-slate-700">
-                  Mobilization Advance Balance:{" "}
-                  <strong className="text-amber-700">
-                    {formatInr(c.mobilizationAdvanceBalance)}
-                  </strong>{" "}
-                  · Retention {c.defaultRetentionPct}% · TDS {c.defaultTdsPct}%
+                <div className="mt-3 flex gap-2 border-t border-slate-100 pt-3">
+                  <button
+                    onClick={() => openEditContractor(c)}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-300 py-1.5 text-xs font-semibold text-slate-700"
+                  >
+                    <Edit3 className="h-3 w-3" /> Edit / Top-up Advance
+                  </button>
+                  <button
+                    onClick={() => handleDeleteContractor(c)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
+                  >
+                    <Trash2 className="h-3 w-3" /> Delete
+                  </button>
                 </div>
               </div>
             ))}
@@ -534,6 +732,7 @@ export function BillingPage({
                   <th className="px-4 py-3">Work Description</th>
                   <th className="px-4 py-3 text-right">Approved Rate</th>
                   <th className="px-4 py-3 text-right">Ret / TDS / Adv</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -549,6 +748,22 @@ export function BillingPage({
                     <td className="px-4 py-3 text-right text-xs text-slate-600">
                       {wo.retentionPct}% / {wo.tdsPct}% / {wo.advanceRecoveryPct}%
                     </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex gap-1.5">
+                        <button
+                          onClick={() => openEditWo(wo)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold"
+                        >
+                          <Edit3 className="h-3 w-3" /> Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeleteWo(wo)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -557,31 +772,37 @@ export function BillingPage({
         </div>
       )}
 
-      {/* Record Measurement Modal */}
+      {/* Record / Edit Measurement Modal */}
       <Modal
         open={showMeasModal}
         onClose={() => setShowMeasModal(false)}
-        title="Record Site Measurement (MB Entry)"
+        title={
+          editingMeas
+            ? "Edit Site Measurement"
+            : "Record Site Measurement (MB Entry)"
+        }
         subtitle="Enter dimensions — quantity multiplies automatically; approved BOQ rates stay protected at Head Office."
       >
-        <form onSubmit={handleSubmitMeasurement} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Approved Work Order
-            </label>
-            <select
-              value={mWorkOrderId}
-              onChange={(e) => setMWorkOrderId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            >
-              {workOrders.map((wo) => (
-                <option key={wo.id} value={wo.id}>
-                  {wo.itemCode} — {wo.description} (@ {formatInr(wo.approvedRate)}/{wo.unit})
-                </option>
-              ))}
-            </select>
-          </div>
+        <form onSubmit={handleSaveMeasurement} className="space-y-4">
+          {!editingMeas && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Approved Work Order
+              </label>
+              <select
+                value={mWorkOrderId}
+                onChange={(e) => setMWorkOrderId(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              >
+                {workOrders.map((wo) => (
+                  <option key={wo.id} value={wo.id}>
+                    {wo.itemCode} — {wo.description} (@ {formatInr(wo.approvedRate)}/{wo.unit})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Work Area / Floor
@@ -649,19 +870,23 @@ export function BillingPage({
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
             >
-              Submit Measurement
+              {editingMeas ? "Save Changes" : "Submit Measurement"}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Add Contractor Modal */}
+      {/* Add / Edit Contractor Modal */}
       <Modal
         open={showContractorModal}
         onClose={() => setShowContractorModal(false)}
-        title="Add Subcontractor"
+        title={
+          editingContractor
+            ? `Edit Contractor — ${editingContractor.name}`
+            : "Add Subcontractor"
+        }
       >
-        <form onSubmit={handleCreateContractor} className="space-y-3">
+        <form onSubmit={handleSaveContractor} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <input
               placeholder="Contractor Name"
@@ -691,24 +916,32 @@ export function BillingPage({
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
               required
             />
-            <input
-              type="number"
-              placeholder="Retention %"
-              value={cForm.defaultRetentionPct}
-              onChange={(e) =>
-                setCForm({ ...cForm, defaultRetentionPct: e.target.value })
-              }
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              type="number"
-              placeholder="Advance Balance (₹)"
-              value={cForm.mobilizationAdvanceBalance}
-              onChange={(e) =>
-                setCForm({ ...cForm, mobilizationAdvanceBalance: e.target.value })
-              }
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Retention %
+              </label>
+              <input
+                type="number"
+                value={cForm.defaultRetentionPct}
+                onChange={(e) =>
+                  setCForm({ ...cForm, defaultRetentionPct: e.target.value })
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Mobilization Advance Balance (₹)
+              </label>
+              <input
+                type="number"
+                value={cForm.mobilizationAdvanceBalance}
+                onChange={(e) =>
+                  setCForm({ ...cForm, mobilizationAdvanceBalance: e.target.value })
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -722,19 +955,23 @@ export function BillingPage({
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
             >
-              Save Contractor
+              {editingContractor ? "Save Contractor" : "Create Contractor"}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Add Work Order Modal */}
+      {/* Add / Edit Work Order Modal */}
       <Modal
         open={showWoModal}
         onClose={() => setShowWoModal(false)}
-        title="Add Contractor Work Order (Approved BOQ Rate)"
+        title={
+          editingWo
+            ? `Edit Work Order — ${editingWo.itemCode}`
+            : "Add Contractor Work Order (Approved BOQ Rate)"
+        }
       >
-        <form onSubmit={handleCreateWorkOrder} className="space-y-3">
+        <form onSubmit={handleSaveWorkOrder} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <select
               value={woForm.siteId}
@@ -815,7 +1052,7 @@ export function BillingPage({
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
             >
-              Create Work Order
+              {editingWo ? "Save Work Order" : "Create Work Order"}
             </button>
           </div>
         </form>

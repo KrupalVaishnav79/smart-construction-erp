@@ -73,9 +73,11 @@ interface DashboardResponse {
 export function DashboardPage({
   siteId,
   onNavigate,
+  onQuickAction,
 }: {
   siteId: string;
   onNavigate: (tab: string) => void;
+  onQuickAction?: (tab: string, modal?: string) => void;
 }) {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState("");
@@ -225,6 +227,36 @@ export function DashboardPage({
           </span>
         }
       />
+
+      {/* Quick Add Shortcuts Bar */}
+      {onQuickAction && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-xs">
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-amber-900">
+            Quick Add New Entry (Click to Create)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["+ Purchase Invoice", "purchase", "purchase"],
+              ["+ Site Measurement", "billing", "measurement"],
+              ["+ BOQ Material", "boq", "boq"],
+              ["+ Mark Labour", "dpr", "labour"],
+              ["+ Submit DPR", "dpr", "dpr"],
+              ["+ New Tender", "tenders", "tender"],
+              ["+ Construction Site", "sites", "create"],
+              ["+ Onboard User", "users", "create"],
+              ["+ Custom Role", "roles", "create"],
+            ].map(([label, tab, modal]) => (
+              <button
+                key={label}
+                onClick={() => onQuickAction(tab, modal)}
+                className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-xs transition hover:bg-slate-950 hover:text-amber-400"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {actionMsg && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">

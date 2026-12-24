@@ -200,6 +200,15 @@ export function createBoqRouter(store: ErpStore, config: AppConfig): Router {
     res.json({ item: { ...updated, metrics: calculateBoqMetrics(updated) } });
   });
 
+  router.delete("/:id", requireAuth, requirePermission("boq:write"), async (req, res) => {
+    const ok = await store.deleteById("boq_items", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "BOQ item not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   router.post("/consume", requireAuth, requirePermission("inventory:consume"), async (req, res) => {
     const parsed = consumeSchema.safeParse(req.body);
     if (!parsed.success) {

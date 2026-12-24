@@ -5,6 +5,7 @@ import {
   KeyRound,
   Plus,
   Search,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -14,7 +15,13 @@ import type { RoleDefinition, Site, User } from "@erp/shared";
 import { apiRequest } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 
-export function UserManagementPage({ sites }: { sites: Site[] }) {
+export function UserManagementPage({
+  sites,
+  quickAction,
+}: {
+  sites: Site[];
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
+}) {
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
   const [search, setSearch] = useState("");
@@ -75,6 +82,12 @@ export function UserManagementPage({ sites }: { sites: Site[] }) {
   useEffect(() => {
     loadAll();
   }, [roleFilter, statusFilter]);
+
+  useEffect(() => {
+    if (quickAction?.tab === "users") {
+      setShowCreate(true);
+    }
+  }, [quickAction?.nonce]);
 
   function openEditModal(u: User) {
     setEditUser(u);
@@ -154,6 +167,18 @@ export function UserManagementPage({ sites }: { sites: Site[] }) {
       await loadAll();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Status update failed");
+    }
+  }
+
+  async function handleDeleteUser(u: User) {
+    setErr("");
+    setMsg("");
+    try {
+      await apiRequest(`/api/auth/users/${u.id}`, { method: "DELETE" });
+      setMsg(`Deleted user '${u.name}'.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Delete failed");
     }
   }
 
@@ -333,7 +358,7 @@ export function UserManagementPage({ sites }: { sites: Site[] }) {
                   <StatusBadge status={u.active ? "ACTIVE" : "SUSPENDED"} />
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <div className="inline-flex items-center gap-1.5">
+                  <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                     <button
                       onClick={() => openEditModal(u)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -353,11 +378,17 @@ export function UserManagementPage({ sites }: { sites: Site[] }) {
                       onClick={() => handleToggleActive(u)}
                       className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
                         u.active
-                          ? "bg-red-50 text-red-700 hover:bg-red-100"
+                          ? "bg-amber-50 text-amber-800 hover:bg-amber-100"
                           : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                       }`}
                     >
                       {u.active ? "Suspend" : "Activate"}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteUser(u)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3 w-3" /> Delete
                     </button>
                   </div>
                 </td>

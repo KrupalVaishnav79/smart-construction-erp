@@ -553,4 +553,110 @@ describe("Full Construction ERP API Integration (All 6 Modules + RBAC)", () => {
     expect(auditRes.status).toBe(200);
     expect(auditRes.body.logs.length).toBeGreaterThan(0);
   });
+
+  it("Full Edit & Delete CRUD across Purchases, Measurements, BOQ, Tenders, Labour & Manual Attendance", async () => {
+    // 1. Create, Edit & Delete unposted Purchase
+    const draftPur = await request(app)
+      .post("/api/purchases")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        siteId: "site_ahm_skyline",
+        vendorId: "vnd_ambuja",
+        invoiceNumber: "INV-EDIT-01",
+        invoiceDate: "2026-12-24",
+        gstMode: "CGST_SGST",
+        autoPost: false,
+        items: [
+          {
+            materialCode: "MAT-CEM-53",
+            materialName: "OPC 53 Grade Cement",
+            unit: "Bags",
+            qty: 10,
+            rate: 380,
+            gstRatePct: 28,
+          },
+        ],
+      });
+    expect(draftPur.status).toBe(201);
+    const editPur = await request(app)
+      .patch(`/api/purchases/${draftPur.body.purchase.id}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ invoiceNumber: "INV-EDIT-02" });
+    expect(editPur.status).toBe(200);
+    expect(editPur.body.purchase.invoiceNumber).toBe("INV-EDIT-02");
+    const delPur = await request(app)
+      .delete(`/api/purchases/${draftPur.body.purchase.id}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(delPur.status).toBe(200);
+
+    // 2. Edit & Delete unbilled Measurement
+    const mRes = await request(app)
+      .post("/api/measurements")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        siteId: "site_ahm_skyline",
+        contractorId: "ctr_bharat_rcc",
+        workOrderId: "wo_rcc_slab",
+        locationDesc: "Temp Staircase",
+        length: 5,
+        breadth: 4,
+        height: 1,
+      });
+    expect(mRes.status).toBe(201);
+    const mEdit = await request(app)
+      .patch(`/api/measurements/${mRes.body.measurement.id}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ length: 10, breadth: 4, height: 1 });
+    expect(mEdit.status).toBe(200);
+    expect(mEdit.body.measurement.computedQty).toBe(40);
+    const mDel = await request(app)
+      .delete(`/api/measurements/${mRes.body.measurement.id}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(mDel.status).toBe(200);
+
+    // 3. Manual HR Attendance + Delete
+    const manAtt = await request(app)
+      .post("/api/attendance/manual")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        userId: "usr_sup",
+        siteId: "site_ahm_skyline",
+        attendanceDate: "2026-12-24",
+        workedHours: 9,
+      });
+    expect(manAtt.status).toBe(201);
+    expect(manAtt.body.attendance.overtimeHours).toBe(1);
+    const delAtt = await request(app)
+      .delete(`/api/attendance/${manAtt.body.attendance.id}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(delAtt.status).toBe(200);
+
+    // 4. Edit & Delete Labour Entry
+    const labAdd = await request(app)
+      .post("/api/labour/mark")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        siteId: "site_ahm_skyline",
+        entries: [
+          {
+            workerName: "Kishan Mali",
+            category: "HELPER",
+            shift: "FULL_DAY",
+            overtimeHours: 0,
+            dailyWage: 500,
+          },
+        ],
+      });
+    expect(labAdd.status).toBe(201);
+    const labEdit = await request(app)
+      .patch(`/api/labour/${labAdd.body.records[0].id}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ shift: "HALF_DAY" });
+    expect(labEdit.status).toBe(200);
+    expect(labEdit.body.record.totalWage).toBe(250);
+    const labDel = await request(app)
+      .delete(`/api/labour/${labAdd.body.records[0].id}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(labDel.status).toBe(200);
+  });
 });

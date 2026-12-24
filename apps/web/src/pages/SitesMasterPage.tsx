@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Building2, Edit3, MapPin, Plus } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Building2, Edit3, MapPin, Plus, Trash2 } from "lucide-react";
 import type { Site } from "@erp/shared";
 import { apiRequest, formatInr } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
@@ -7,14 +7,22 @@ import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 export function SitesMasterPage({
   sites,
   onSitesChanged,
+  quickAction,
 }: {
   sites: Site[];
   onSitesChanged: () => void;
+  quickAction?: { tab: string; modal: string; nonce: number } | null;
 }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Site | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (quickAction?.tab === "sites") {
+      openCreate();
+    }
+  }, [quickAction?.nonce]);
 
   const [form, setForm] = useState({
     code: "",
@@ -105,6 +113,16 @@ export function SitesMasterPage({
     }
   }
 
+  async function handleDeleteSite(site: Site) {
+    try {
+      await apiRequest(`/api/sites/${site.id}`, { method: "DELETE" });
+      setMsg(`Deleted site ${site.code}.`);
+      onSitesChanged();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to delete site");
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -171,12 +189,20 @@ export function SitesMasterPage({
               </div>
             </div>
 
-            <button
-              onClick={() => openEdit(s)}
-              className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Edit3 className="h-3.5 w-3.5" /> Edit Site Config & Geofence
-            </button>
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={() => openEdit(s)}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Edit3 className="h-3.5 w-3.5" /> Edit Site
+              </button>
+              <button
+                onClick={() => handleDeleteSite(s)}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </button>
+            </div>
           </div>
         ))}
       </div>

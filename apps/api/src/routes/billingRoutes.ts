@@ -109,6 +109,15 @@ export function createBillingRouter(store: ErpStore, config: AppConfig): Router 
     res.json({ contractor: updated });
   });
 
+  router.delete("/contractors/:id", requireAuth, requirePermission("contractor:write"), async (req, res) => {
+    const ok = await store.deleteById("contractors", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Contractor not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   router.get("/work-orders", requireAuth, requirePermission("contractor:read"), async (req, res) => {
     const siteId = typeof req.query.siteId === "string" ? req.query.siteId : undefined;
     const contractorId =
@@ -154,6 +163,15 @@ export function createBillingRouter(store: ErpStore, config: AppConfig): Router 
       return;
     }
     res.json({ workOrder: updated });
+  });
+
+  router.delete("/work-orders/:id", requireAuth, requirePermission("contractor:write"), async (req, res) => {
+    const ok = await store.deleteById("work_orders", String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Work order not found" });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   router.get("/measurements", requireAuth, requirePermission("contractor:read"), async (req, res) => {
@@ -224,6 +242,59 @@ export function createBillingRouter(store: ErpStore, config: AppConfig): Router 
     });
 
     res.status(201).json({ measurement });
+  });
+
+  router.patch("/measurements/:id", requireAuth, requirePermission("measurement:create"), async (req, res) => {
+    const parsed = measurementSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid measurement update" });
+      return;
+    }
+    const cur = await store.findById<SiteMeasurement>("measurements", String(req.params.id));
+    if (!cur) {
+      res.status(404).json({ error: "Measurement not found" });
+      return;
+    }
+    if (cur.status === "BILLED") {
+      res.status(409).json({ error: "Already billed measurement cannot be edited" });
+      return;
+    }
+    const nextLength = parsed.data.length ?? cur.length;
+    const nextBreadth = parsed.data.breadth ?? cur.breadth;
+    const nextHeight = parsed.data.height ?? cur.height;
+    const nextDirect = parsed.data.directQty ?? cur.directQty;
+    const computedQty = calculateMeasurementQty({
+      length: nextLength,
+      breadth: nextBreadth,
+      height: nextHeight,
+      directQty: nextDirect,
+    });
+    const updated = await store.updateById<SiteMeasurement>("measurements", cur.id, (prev) => ({
+      ...prev,
+      locationDesc: parsed.data.locationDesc ?? prev.locationDesc,
+      measurementDate: parsed.data.measurementDate ?? prev.measurementDate,
+      length: nextLength,
+      breadth: nextBreadth,
+      height: nextHeight,
+      directQty: nextDirect,
+      computedQty: computedQty > 0 ? computedQty : prev.computedQty,
+      notes: parsed.data.notes ?? prev.notes,
+    }));
+    res.json({ measurement: updated });
+  });
+
+  router.delete("/measurements/:id", requireAuth, requirePermission("measurement:create"), async (req, res) => {
+    const cur = await store.findById<SiteMeasurement>("measurements", String(req.params.id));
+    if (!cur) {
+      res.status(404).json({ error: "Measurement not found" });
+      return;
+    }
+    if (cur.status === "BILLED") {
+      res.status(409).json({ error: "Already billed measurement cannot be deleted" });
+      return;
+    }
+    await store.deleteById("measurements", cur.id);
+    res.json({ ok: true });
   });
 
   router.get("/bills", requireAuth, requirePermission("contractor:read"), async (req, res) => {
