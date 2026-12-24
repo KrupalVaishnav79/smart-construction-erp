@@ -42,7 +42,8 @@ export type CollectionName =
   | "labour_attendance"
   | "dpr_reports"
   | "notifications"
-  | "audit_logs";
+  | "audit_logs"
+  | "company_settings";
 
 export const ALL_COLLECTIONS: readonly CollectionName[] = [
   "users",
@@ -76,6 +77,7 @@ export const ALL_COLLECTIONS: readonly CollectionName[] = [
   "dpr_reports",
   "notifications",
   "audit_logs",
+  "company_settings",
 ];
 
 export interface TxContext {

@@ -8,6 +8,7 @@ import {
   ROLE_PERMISSIONS,
   type BgEmdRecord,
   type BoqItem,
+  type CompanySettings,
   type Contractor,
   type ContractorBill,
   type ContractorWorkOrder,
@@ -187,9 +188,63 @@ export async function ensureMasterTablesSeeded(store: ErpStore): Promise<void> {
   }
 }
 
+export const COMPANY_SETTINGS_ID = "company_profile";
+
+export function buildDefaultCompanySettings(): CompanySettings {
+  return {
+    id: COMPANY_SETTINGS_ID,
+    companyName: "Smart Construction & Infra ERP Pvt. Ltd.",
+    shortName: "Smart Construction ERP",
+    tagline: "Engineering, Procurement & Construction Control System",
+    certificationBadge:
+      "ISO 9001 Project Governance · Head Office Central Ledger",
+    logoDataUrl: "",
+    gstin: "24AABCS9988K1Z5",
+    pan: "AABCS9988K",
+    cin: "U45200GJ2020PTC114209",
+    pfNumber: "GJ/AHD/0094821",
+    registeredAddress: "804, Titanium Corporate Park, Prahlad Nagar",
+    city: "Ahmedabad",
+    state: "Gujarat",
+    pincode: "380015",
+    phone: "+91 79 4000 8800",
+    email: "ho@constructionerp.in",
+    website: "https://smartconstructionerp.in",
+    bankName: "HDFC Bank Ltd.",
+    accountNumber: "50200048912340",
+    ifscCode: "HDFC0000142",
+    branchName: "Prahlad Nagar, Ahmedabad",
+    defaultGstMode: "CGST_SGST",
+    defaultRetentionPct: 5,
+    defaultTdsPct: 2,
+    defaultAlertThresholdPct: 90,
+    documentFooterNote:
+      "System-generated verified ERP document · Subject to Ahmedabad Jurisdiction",
+    authorizedSignatoryLabel: "Authorized Signatory (Head Office)",
+    updatedAt: nowIso(),
+    updatedBy: "System Default",
+  };
+}
+
+export async function ensureCompanySettingsSeeded(
+  store: ErpStore,
+): Promise<CompanySettings> {
+  const existing = await store.findById<CompanySettings>(
+    "company_settings",
+    COMPANY_SETTINGS_ID,
+  );
+  if (existing) {
+    return existing;
+  }
+  const created = buildDefaultCompanySettings();
+  await store.upsertById("company_settings", created);
+  return created;
+}
+
 export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> {
   await ensureRolesSeeded(store);
   await ensureMasterTablesSeeded(store);
+  await ensureCompanySettingsSeeded(store);
   const existingUsers = await store.findAll<UserRecord>("users");
   if (existingUsers.length > 0) {
     return false;

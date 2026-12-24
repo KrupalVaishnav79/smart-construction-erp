@@ -535,3 +535,35 @@ export interface WorkActivityMaster {
   createdAt: string;
 }
 
+export interface CompanySettings {
+  id: string;
+  companyName: string;
+  shortName: string;
+  tagline: string;
+  certificationBadge: string;
+  logoDataUrl: string;
+  gstin: string;
+  pan: string;
+  cin: string;
+  pfNumber: string;
+  registeredAddress: string;
+  city: string;
+  state: string;
+  pincode: string;
+  phone: string;
+  email: string;
+  website: string;
+  bankName: string;
+  accountNumber: string;
+  ifscCode: string;
+  branchName: string;
+  defaultGstMode: "CGST_SGST" | "IGST";
+  defaultRetentionPct: number;
+  defaultTdsPct: number;
+  defaultAlertThresholdPct: number;
+  documentFooterNote: string;
+  authorizedSignatoryLabel: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+

@@ -9,6 +9,7 @@ import type {
   Site,
 } from "@erp/shared";
 import { formatInr } from "../api";
+import { useCompanySettings } from "./CompanySettingsContext";
 
 interface PrintPortalProps {
   documentTitle: string;
@@ -88,26 +89,54 @@ function CorporateLetterhead({
   docDate: string;
   statusLabel?: string;
 }) {
+  const { company } = useCompanySettings();
+  const addressLine = [
+    company.registeredAddress,
+    company.city,
+    company.state,
+    company.pincode ? `- ${company.pincode}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   return (
     <header className="border-b-2 border-slate-900 pb-4 mb-5">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-amber-400">
-            <Building2 className="h-6 w-6" />
-          </div>
+          {company.logoDataUrl ? (
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-300 bg-white p-1">
+              <img
+                src={company.logoDataUrl}
+                alt={company.companyName}
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-amber-400">
+              <Building2 className="h-6 w-6" />
+            </div>
+          )}
           <div>
             <div className="text-base font-black tracking-tight text-slate-950 uppercase">
-              Smart Construction &amp; Infra ERP Pvt. Ltd.
+              {company.companyName}
             </div>
-            <div className="text-[11px] font-medium text-slate-600">
-              Engineering, Procurement &amp; Construction Control System &middot; Head Office Central Ledger
-            </div>
-            <div className="text-[10px] text-slate-500">
-              ISO 9001 Project Governance &middot; Automated Internal Audit &amp; Cost Control
+            {company.tagline && (
+              <div className="text-[11px] font-medium text-slate-700">
+                {company.tagline}
+              </div>
+            )}
+            {addressLine && (
+              <div className="text-[10px] text-slate-600">{addressLine}</div>
+            )}
+            <div className="text-[10px] text-slate-500 space-x-2">
+              {company.gstin && <span>GSTIN: <strong>{company.gstin}</strong></span>}
+              {company.pan && <span>&middot; PAN: <strong>{company.pan}</strong></span>}
+              {company.phone && <span>&middot; Tel: {company.phone}</span>}
+              {company.email && <span>&middot; {company.email}</span>}
             </div>
           </div>
         </div>
-        <div className="text-right">
+        <div className="text-right shrink-0">
           <div className="inline-block rounded bg-slate-900 px-2.5 py-1 text-[10px] font-bold tracking-widest text-amber-400 uppercase">
             {docCode}
           </div>
@@ -134,10 +163,17 @@ function SignatureFooter({
 }: {
   roles: [string, string, string];
 }) {
+  const { company } = useCompanySettings();
+  const displayRoles: [string, string, string] = [
+    roles[0],
+    roles[1],
+    company.authorizedSignatoryLabel || roles[2],
+  ];
+
   return (
     <footer className="print-avoid-break mt-10 border-t border-slate-300 pt-6">
       <div className="grid grid-cols-3 gap-8 pt-6 text-center text-xs">
-        {roles.map((r) => (
+        {displayRoles.map((r) => (
           <div key={r}>
             <div className="mx-auto mb-2 h-10 border-b border-dashed border-slate-400" />
             <div className="font-bold text-slate-900">{r}</div>
@@ -145,8 +181,10 @@ function SignatureFooter({
           </div>
         ))}
       </div>
-      <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-2 text-[10px] text-slate-400">
-        <span>System-generated verified ERP document &middot; Smart Construction ERP</span>
+      <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-2 text-[10px] text-slate-500">
+        <span>
+          {company.documentFooterNote || `Verified ERP document · ${company.companyName}`}
+        </span>
         <span>Printed on {new Date().toISOString().slice(0, 10)}</span>
       </div>
     </footer>

@@ -21,6 +21,7 @@ import {
   Plus,
   Receipt,
   Ruler,
+  Settings,
   Shield,
   ShoppingCart,
   Store,
@@ -37,6 +38,10 @@ import {
   type User,
 } from "@erp/shared";
 import { apiRequest } from "./api";
+import {
+  CompanySettingsProvider,
+  useCompanySettings,
+} from "./components/CompanySettingsContext";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PurchasePage } from "./pages/PurchasePage";
 import { BillingPage } from "./pages/BillingPage";
@@ -49,6 +54,7 @@ import { RoleMasterPage } from "./pages/RoleMasterPage";
 import { UserManagementPage } from "./pages/UserManagementPage";
 import { SitesMasterPage } from "./pages/SitesMasterPage";
 import { MasterTablesPage } from "./pages/MasterTablesPage";
+import { CompanySettingsPage } from "./pages/CompanySettingsPage";
 
 const DEMO_ACCOUNTS = [
   { label: "Director / Admin", email: "admin@constructionerp.in" },
@@ -236,6 +242,13 @@ const NAV_ITEMS: NavItem[] = [
     requiredPermission: "roles:read",
   },
   {
+    id: "settings",
+    label: "Company Settings & Logo",
+    section: "System & Governance",
+    icon: Settings,
+    requiredPermission: "sites:write",
+  },
+  {
     id: "admin",
     label: "Audit Logs & System",
     section: "System & Governance",
@@ -249,7 +262,8 @@ export interface QuickActionSignal {
   nonce: number;
 }
 
-export function App() {
+function ErpShell() {
+  const { company, refreshSettings } = useCompanySettings();
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [email, setEmail] = useState("admin@constructionerp.in");
@@ -276,9 +290,10 @@ export function App() {
       const me = await apiRequest<{ user: User | null }>("/api/auth/session");
       if (me.user) {
         setUser(me.user);
-        await loadHeaderData();
+        await Promise.all([loadHeaderData(), refreshSettings(true)]);
       } else {
         setUser(null);
+        await refreshSettings(false);
       }
     } catch {
       setUser(null);
@@ -321,7 +336,7 @@ export function App() {
       localStorage.setItem("erp_token", res.token);
       setUser(res.user);
       setActiveTab("dashboard");
-      await loadHeaderData();
+      await Promise.all([loadHeaderData(), refreshSettings(true)]);
     } catch (err: unknown) {
       setLoginError(err instanceof Error ? err.message : "Login failed");
     }
@@ -331,6 +346,7 @@ export function App() {
     await apiRequest("/api/auth/logout", { method: "POST" }).catch(() => {});
     localStorage.removeItem("erp_token");
     setUser(null);
+    await refreshSettings(false);
   }
 
   async function handleRunAutomation() {
@@ -356,7 +372,7 @@ export function App() {
   if (checkingAuth) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm font-medium text-slate-300">
-        Initializing Smart Construction ERP Suite...
+        Initializing {company.shortName || "Smart Construction ERP Suite"}...
       </div>
     );
   }
@@ -367,14 +383,26 @@ export function App() {
         <div className="grid w-full max-w-4xl overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-2xl md:grid-cols-12">
           <div className="hidden flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950/50 p-8 text-slate-200 md:col-span-6 md:flex">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-400">
-                <Building2 className="h-3.5 w-3.5" /> ENTERPRISE CONSTRUCTION ERP
+              <div className="flex items-center gap-3">
+                {company.logoDataUrl && (
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-700 bg-white p-1">
+                    <img
+                      src={company.logoDataUrl}
+                      alt={company.shortName}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                )}
+                <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-400">
+                  <Building2 className="h-3.5 w-3.5" /> ENTERPRISE CONSTRUCTION ERP
+                </div>
               </div>
               <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-white">
-                Smart Construction OS
+                {company.shortName || "Smart Construction OS"}
               </h1>
               <p className="mt-2 text-sm text-slate-400">
-                Centralized Head Office & Site Execution Platform covering Purchase 4-Register Sync, Contractor RA Billing, BOQ Control, Tenders & BG/EMD, GPS HR Attendance, Role Master & User Management.
+                {company.tagline ||
+                  "Centralized Head Office & Site Execution Platform covering Purchase 4-Register Sync, Contractor RA Billing, BOQ Control, Tenders & BG/EMD, GPS HR Attendance, Role Master & User Management."}
               </p>
             </div>
             <div className="space-y-2 text-xs text-slate-400">
@@ -489,16 +517,26 @@ export function App() {
   const renderSidebarContent = () => (
     <>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-amber-500 p-2 text-slate-950">
-            <Building2 className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-sm font-extrabold tracking-tight text-white">
-              Smart Construction ERP
+        <div className="flex items-center gap-3 min-w-0">
+          {company.logoDataUrl ? (
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-700 bg-white p-1">
+              <img
+                src={company.logoDataUrl}
+                alt={company.shortName}
+                className="max-h-full max-w-full object-contain"
+              />
             </div>
-            <div className="text-[11px] text-amber-400">
-              Enterprise Suite v2.1
+          ) : (
+            <div className="rounded-xl bg-amber-500 p-2 text-slate-950 shrink-0">
+              <Building2 className="h-5 w-5" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="truncate text-sm font-extrabold tracking-tight text-white">
+              {company.shortName || "Smart Construction ERP"}
+            </div>
+            <div className="truncate text-[11px] text-amber-400">
+              {company.city ? `${company.city} · Enterprise v2.1` : "Enterprise Suite v2.1"}
             </div>
           </div>
         </div>
@@ -814,9 +852,18 @@ export function App() {
               quickAction={quickAction}
             />
           )}
+          {activeTab === "settings" && <CompanySettingsPage />}
           {activeTab === "admin" && <AdminSystemPage />}
         </main>
       </div>
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <CompanySettingsProvider>
+      <ErpShell />
+    </CompanySettingsProvider>
   );
 }

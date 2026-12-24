@@ -151,12 +151,35 @@ async function run() {
     await page.getByRole("button", { name: /Punch Out/i }).click();
     await page.getByText(/Punched OUT/i).waitFor({ timeout: 5000 });
 
-    // Labour Muster & DPR + Full-Page A4 Corporate Print Sheet Check
+    // Company Settings & Logo Configuration (before printing DPR to verify live letterhead!)
+    await page.getByRole("button", { name: /Company Settings & Logo/i }).click();
+    await page.getByText(/Company Settings, Logo & PDF Letterhead Configuration/i).waitFor({ timeout: 5000 });
+    await page.getByPlaceholder("e.g. Patel Infra Projects Pvt. Ltd.").fill("Vaishnav Infra Developers Pvt. Ltd.");
+    await page.getByPlaceholder("e.g. Patel Infra ERP").fill("Vaishnav Infra ERP");
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC";
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: "company-logo.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(pngBase64, "base64"),
+    });
+    await page.getByRole("button", { name: /Save Company Settings/i }).click();
+    await page.getByText(/Company settings, logo & A4 PDF letterhead saved/i).waitFor({ timeout: 5000 });
+    await page.locator("aside").getByText("Vaishnav Infra ERP").waitFor({ timeout: 5000 });
+
+    // Labour Muster & DPR + Full-Page A4 Corporate Print Sheet Check (verifies uploaded company logo & name)
     await page.getByRole("button", { name: /Labour Muster & DPR/i }).click();
     await page.getByText("Today's Labour Deployment").waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /Print DPR/i }).first().click();
     await page.locator("#erp-print-portal-root #erp-print-sheet").waitFor({ timeout: 5000 });
     await page.locator("#erp-print-sheet").getByText("FORM DPR-01").waitFor({ timeout: 5000 });
+    await page
+      .locator("#erp-print-sheet")
+      .getByText("Vaishnav Infra Developers Pvt. Ltd.")
+      .waitFor({ timeout: 5000 });
+    await page
+      .locator('#erp-print-sheet img[alt="Vaishnav Infra Developers Pvt. Ltd."]')
+      .waitFor({ timeout: 5000 });
     await page.locator("#erp-print-sheet").getByText("Prepared By (Site Engineer)").waitFor({
       timeout: 5000,
     });
@@ -176,7 +199,7 @@ async function run() {
     }
 
     console.log(
-      "Enterprise E2E Browser Verification PASSED (Fixed Sidebar Scroll Lock, Direct Sidebar Routes, Full A4 Print Sheet, all 6 ERP modules)",
+      "Enterprise E2E Browser Verification PASSED (Company Settings & Logo Upload, Live Print Letterhead, Fixed Sidebar, Direct Routes)",
     );
   } finally {
     serverProc.kill("SIGTERM");

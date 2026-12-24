@@ -10,6 +10,7 @@ import type { AppConfig } from "./config.js";
 import type { ErpStore } from "./db/store.js";
 import { createAuthRouter } from "./routes/authRoutes.js";
 import { createRoleRouter } from "./routes/roleRoutes.js";
+import { createSettingsRouter } from "./routes/settingsRoutes.js";
 import { createMasterTablesRouter } from "./routes/masterTablesRoutes.js";
 import { createFileRouter } from "./routes/fileRoutes.js";
 import { createMasterRouter } from "./routes/masterRoutes.js";
@@ -70,6 +71,7 @@ export function createApp(store: ErpStore, config: AppConfig) {
 
   app.use("/api/auth", createAuthRouter(store, config));
   app.use("/api/roles", createRoleRouter(store, config));
+  app.use("/api/settings", createSettingsRouter(store, config));
   app.use("/api/masters", createMasterTablesRouter(store, config));
   app.use("/api/files", createFileRouter(store, config));
   app.use("/api", createMasterRouter(store, config));
