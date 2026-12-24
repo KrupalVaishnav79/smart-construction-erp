@@ -19,14 +19,16 @@ export function BillingPage({
   siteId,
   sites,
   quickAction,
+  activeSection = "measurements",
+  onNavigate,
 }: {
   siteId: string;
   sites: Site[];
   quickAction?: { tab: string; modal: string; nonce: number } | null;
+  activeSection?: "measurements" | "bills" | "masters";
+  onNavigate?: (tabId: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<"measurements" | "bills" | "masters">(
-    "measurements",
-  );
+  const subTab = activeSection;
   const [contractors, setContractors] = useState<Contractor[]>([]);
   const [workOrders, setWorkOrders] = useState<ContractorWorkOrder[]>([]);
   const [measurements, setMeasurements] = useState<SiteMeasurement[]>([]);
@@ -122,13 +124,13 @@ export function BillingPage({
   }, [siteId, sites.length]);
 
   useEffect(() => {
-    if (quickAction?.tab === "billing") {
-      if (quickAction.modal === "contractor") {
-        setSubTab("masters");
-        openNewContractor();
-      } else {
-        openNewMeasurement();
-      }
+    if (
+      quickAction?.tab === "billing-masters" ||
+      (quickAction?.tab === "billing" && quickAction.modal === "contractor")
+    ) {
+      openNewContractor();
+    } else if (quickAction?.tab === "billing") {
+      openNewMeasurement();
     }
   }, [quickAction?.nonce]);
 
@@ -349,11 +351,11 @@ export function BillingPage({
         }),
       });
       setSelectedMeasIds([]);
-      setSubTab("bills");
       setMsg(
         `Generated ${res.bill.billNumber}: Gross ${formatInr(res.bill.grossAmount)} -> Net Payable ${formatInr(res.bill.netPayable)}!`,
       );
       await loadAll();
+      onNavigate?.("billing-bills");
     } catch (error: unknown) {
       setErr(error instanceof Error ? error.message : "Bill generation failed");
     }
@@ -458,31 +460,58 @@ export function BillingPage({
     }
   }
 
+  const headerMeta: Record<
+    "measurements" | "bills" | "masters",
+    { title: string; subtitle: string }
+  > = {
+    measurements: {
+      title: `Site Measurements (MB Book) & RA Calculator (${measurements.length})`,
+      subtitle:
+        "Record dimensions with auto Qty calculation, cascading Site & Contractor filters, and generate RA Bills.",
+    },
+    bills: {
+      title: `Contractor RA Bills & Payment Certificates (${bills.length})`,
+      subtitle:
+        "Approve generated RA Bills, mark payments, and print full A4 Payment Certificates with deductions.",
+    },
+    masters: {
+      title: `Contractors & Approved BOQ Work Orders (${workOrders.length})`,
+      subtitle:
+        "Manage contractor agencies, retention/TDS defaults, mobilization advance balances, and approved BOQ rates.",
+    },
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="2. Contractor Billing, Measurement Book & Work Orders"
-        subtitle="Add & edit site measurements, contractors, and approved BOQ rates — generate printable RA Bills with automatic deductions."
+        title={headerMeta[subTab].title}
+        subtitle={headerMeta[subTab].subtitle}
         actions={
           <>
-            <button
-              onClick={openNewContractor}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-            >
-              <Users className="h-4 w-4" /> Add Contractor
-            </button>
-            <button
-              onClick={openNewWo}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-            >
-              <Plus className="h-4 w-4" /> Add Work Order
-            </button>
-            <button
-              onClick={openNewMeasurement}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
-            >
-              <Plus className="h-4 w-4" /> Record Measurement
-            </button>
+            {subTab === "masters" && (
+              <>
+                <button
+                  onClick={openNewContractor}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  <Users className="h-4 w-4" /> Add Contractor
+                </button>
+                <button
+                  onClick={openNewWo}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+                >
+                  <Plus className="h-4 w-4" /> Add Work Order
+                </button>
+              </>
+            )}
+            {subTab === "measurements" && (
+              <button
+                onClick={openNewMeasurement}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+              >
+                <Plus className="h-4 w-4" /> Record Measurement
+              </button>
+            )}
           </>
         }
       />
@@ -497,26 +526,6 @@ export function BillingPage({
           {err}
         </div>
       )}
-
-      <div className="flex flex-wrap gap-2">
-        {[
-          ["measurements", `Site Measurements & Bill Builder (${measurements.length})`],
-          ["bills", `Contractor RA Bills (${bills.length})`],
-          ["masters", `Contractors & Approved BOQ Rates (${workOrders.length})`],
-        ].map(([k, label]) => (
-          <button
-            key={k}
-            onClick={() => setSubTab(k as typeof subTab)}
-            className={`rounded-xl px-3.5 py-2 text-xs font-bold ${
-              subTab === k
-                ? "bg-slate-950 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
 
       {subTab === "measurements" && (
         <div className="space-y-4">

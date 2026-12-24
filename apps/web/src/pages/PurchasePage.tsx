@@ -41,14 +41,20 @@ export function PurchasePage({
   siteId,
   sites,
   quickAction,
+  activeSection = "entries",
 }: {
   siteId: string;
   sites: Site[];
   quickAction?: { tab: string; modal: string; nonce: number } | null;
+  activeSection?:
+    | "entries"
+    | "purchase_reg"
+    | "gst_reg"
+    | "inventory"
+    | "ledger"
+    | "vendors";
 }) {
-  const [subTab, setSubTab] = useState<
-    "entries" | "purchase_reg" | "gst_reg" | "inventory" | "ledger" | "vendors"
-  >("entries");
+  const subTab = activeSection;
   const [purchases, setPurchases] = useState<PurchaseEntry[]>([]);
   const [purchaseReg, setPurchaseReg] = useState<PurchaseRegisterRecord[]>([]);
   const [gstReg, setGstReg] = useState<GstRegisterRecord[]>([]);
@@ -191,13 +197,13 @@ export function PurchasePage({
   }, [siteId, sites.length]);
 
   useEffect(() => {
-    if (quickAction?.tab === "purchase") {
-      if (quickAction.modal === "vendor") {
-        setSubTab("vendors");
-        openNewVendorModal();
-      } else {
-        openNewPurchaseModal();
-      }
+    if (
+      quickAction?.tab === "vendors" ||
+      (quickAction?.tab === "purchase" && quickAction.modal === "vendor")
+    ) {
+      openNewVendorModal();
+    } else if (quickAction?.tab === "purchase") {
+      openNewPurchaseModal();
     }
   }, [quickAction?.nonce]);
 
@@ -456,11 +462,47 @@ export function PurchasePage({
         .includes(searchTerm.toLowerCase()),
   );
 
+  const headerMeta: Record<
+    typeof subTab,
+    { title: string; subtitle: string }
+  > = {
+    entries: {
+      title: `Purchase Invoices & 4-Register Sync (${purchases.length})`,
+      subtitle:
+        "Add, edit, or post multi-line invoices — posting automatically updates Purchase Register, GST Register, Inventory & Ledger.",
+    },
+    purchase_reg: {
+      title: `Purchase Register (${purchaseReg.length})`,
+      subtitle:
+        "Chronological voucher book synchronized automatically from verified purchase postings, with CSV export.",
+    },
+    gst_reg: {
+      title: `Internal GST ITC Register (${gstReg.length})`,
+      subtitle:
+        "Internal CGST, SGST & IGST Input Tax Credit ledger (no external GST or E-Way Bill APIs required).",
+    },
+    inventory: {
+      title: `Site Material Inventory Stock (${stock.length})`,
+      subtitle:
+        "Real-time inward stock balances updated automatically upon purchase invoice posting.",
+    },
+    ledger: {
+      title: `Double-Entry Accounts Ledger & Payables (${ledger.length})`,
+      subtitle:
+        "Balanced Dr/Cr voucher postings and supplier-wise payable balances generated automatically.",
+    },
+    vendors: {
+      title: `Vendor / Supplier Master Directory (${vendors.length})`,
+      subtitle:
+        "Manage approved material suppliers, GSTIN records, billing addresses, and payable balances.",
+    },
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="1. Purchase Management, Inventory & Accounts 4-Way Sync"
-        subtitle="Add, edit, or post multi-line invoices — posting automatically updates Purchase Register, Internal GST Register, Inventory & Ledger."
+        title={headerMeta[subTab].title}
+        subtitle={headerMeta[subTab].subtitle}
         actions={
           <>
             <button
@@ -469,18 +511,30 @@ export function PurchasePage({
             >
               <RefreshCw className="h-4 w-4" /> Refresh
             </button>
-            <button
-              onClick={openNewVendorModal}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-            >
-              <Plus className="h-4 w-4" /> Add Vendor
-            </button>
-            <button
-              onClick={openNewPurchaseModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
-            >
-              <Plus className="h-4 w-4" /> New Purchase Invoice
-            </button>
+            {subTab === "vendors" && (
+              <button
+                onClick={openNewVendorModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+              >
+                <Plus className="h-4 w-4" /> Add Vendor
+              </button>
+            )}
+            {subTab === "entries" && (
+              <>
+                <button
+                  onClick={openNewVendorModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  <Plus className="h-4 w-4" /> Add Vendor
+                </button>
+                <button
+                  onClick={openNewPurchaseModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+                >
+                  <Plus className="h-4 w-4" /> New Purchase Invoice
+                </button>
+              </>
+            )}
           </>
         }
       />
@@ -496,41 +550,19 @@ export function PurchasePage({
         </div>
       )}
 
-      {/* Sub-navigation across 4 registers + Vendors */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            ["entries", `Purchase Entries (${purchases.length})`],
-            ["purchase_reg", `Purchase Register (${purchaseReg.length})`],
-            ["gst_reg", `Internal GST Register (${gstReg.length})`],
-            ["inventory", `Site Inventory (${stock.length})`],
-            ["ledger", `Accounts Ledger (${ledger.length})`],
-            ["vendors", `Vendor Master (${vendors.length})`],
-          ].map(([k, label]) => (
-            <button
-              key={k}
-              onClick={() => setSubTab(k as typeof subTab)}
-              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                subTab === k
-                  ? "bg-slate-950 text-white shadow-xs"
-                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+      {subTab === "entries" && (
+        <div className="flex justify-end">
+          <div className="relative w-full max-w-xs">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search invoice or vendor..."
+              className="w-full rounded-xl border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs"
+            />
+          </div>
         </div>
-
-        <div className="relative min-w-[220px]">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-          <input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search invoice or vendor..."
-            className="w-full rounded-xl border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs"
-          />
-        </div>
-      </div>
+      )}
 
       {subTab === "entries" && (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">

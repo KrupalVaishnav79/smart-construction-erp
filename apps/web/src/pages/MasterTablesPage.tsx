@@ -46,11 +46,13 @@ interface MastersBundle {
 export function MasterTablesPage({
   sites,
   quickAction,
+  activeSection = "materials",
 }: {
   sites: Site[];
   quickAction?: { tab: string; modal: string; nonce: number } | null;
+  activeSection?: MasterTab;
 }) {
-  const [subTab, setSubTab] = useState<MasterTab>("materials");
+  const subTab: MasterTab = activeSection;
   const [data, setData] = useState<MastersBundle>({
     units: [],
     materials: [],
@@ -144,7 +146,10 @@ export function MasterTablesPage({
   }, []);
 
   useEffect(() => {
-    if (quickAction?.tab === "masters") {
+    if (
+      quickAction?.tab === "masters" ||
+      quickAction?.tab?.startsWith("master-")
+    ) {
       openAddModal();
     }
   }, [quickAction?.nonce]);
@@ -367,17 +372,19 @@ export function MasterTablesPage({
     activities: editingId ? "Edit Work Activity" : "Add Work Activity Master",
   };
 
+  const activeTabMeta = tabs.find((t) => t.id === subTab);
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Master Tables Hub (Central Reference Directory)"
-        subtitle="Manage reusable Master Catalogs that populate dropdowns in Purchase, BOQ, Contractor Billing, Labour Muster & DPR."
+        title={`${activeTabMeta?.label || "Master Catalog"} (${activeTabMeta?.count ?? 0})`}
+        subtitle="Manage centralized reference catalog items that auto-populate dropdowns across Purchase, BOQ, Contractor Billing, Labour & DPR."
         actions={
           <button
             onClick={openAddModal}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
           >
-            <Plus className="h-4 w-4" /> Add {tabs.find((t) => t.id === subTab)?.label}
+            <Plus className="h-4 w-4" /> Add {activeTabMeta?.label}
           </button>
         }
       />
@@ -392,35 +399,6 @@ export function MasterTablesPage({
           {err}
         </div>
       )}
-
-      {/* Sub-tabs */}
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = subTab === t.id;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setSubTab(t.id)}
-              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                active
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{t.label}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                  active ? "bg-amber-500 text-slate-950" : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                {t.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
 
       {/* Material Master */}
       {subTab === "materials" && (

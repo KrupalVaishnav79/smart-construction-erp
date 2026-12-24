@@ -66,12 +66,28 @@ async function run() {
     await page.getByPlaceholder("INV-2026-2055").fill("INV-E2E-888");
     await page.getByRole("button", { name: /Submit Purchase Entry/i }).click();
     await page.getByText(/INV-E2E-888/).first().waitFor({ timeout: 5000 });
-    await page.getByRole("button", { name: /Accounts Ledger/i }).click();
+    await page.getByRole("button", { name: /Accounts Ledger & Payables/i }).click();
     await page.getByText("Double-Entry Balanced ✓").waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Purchase Register/i }).click();
+    await page.getByText(/INV-E2E-888/).first().waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /GST ITC Register/i }).click();
+    await page.getByText("Total Internal ITC:").waitFor({ timeout: 5000 });
 
-    // Role Master & Matrix
+    // Role Master & Matrix + Independent Sidebar Scroll Lock check
     await page.getByRole("button", { name: /Role Master & Matrix/i }).click();
     await page.getByText("Role Master & Dynamic Permission Matrix").waitFor({ timeout: 5000 });
+    const scrollCheck = await page.evaluate(() => {
+      const main = document.querySelector("main");
+      const aside = document.querySelector("aside");
+      const beforeTop = aside ? aside.getBoundingClientRect().top : -1;
+      if (main) main.scrollTop = 400;
+      const afterTop = aside ? aside.getBoundingClientRect().top : -1;
+      return { beforeTop, afterTop, windowScrollY: window.scrollY };
+    });
+    if (scrollCheck.beforeTop !== 0 || scrollCheck.afterTop !== 0 || scrollCheck.windowScrollY !== 0) {
+      throw new Error(`Sidebar scrolled unexpectedly: ${JSON.stringify(scrollCheck)}`);
+    }
+
     await page.getByRole("button", { name: /Create Custom Role/i }).click();
     await page.getByPlaceholder("e.g. STORE_KEEPER").fill("QA_INSPECTOR");
     await page.getByPlaceholder("e.g. Site Storekeeper").fill("Quality Inspector");
@@ -97,17 +113,18 @@ async function run() {
       timeout: 5000,
     });
 
-    // Master Tables Hub (Materials, UOM, Trades, Workers, Machinery, Activities)
-    await page.getByRole("button", { name: /Master Tables Hub/i }).click();
-    await page.getByText("Master Tables Hub (Central Reference Directory)").waitFor({ timeout: 5000 });
+    // Direct Sidebar Master Tables (Material Master + Labour Trade Master — zero internal sub-tabs)
+    await page.getByRole("button", { name: /^Material Master$/i }).click();
     await page.getByText("OPC 53 Grade Cement").first().waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /Add Material Master/i }).click();
     await page.getByPlaceholder("e.g. Ultratech Ready Mix Concrete M30").fill("E2E Ready Mix Concrete M30");
     await page.getByRole("button", { name: /Save Master Record/i }).click();
     await page.getByText("E2E Ready Mix Concrete M30").first().waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /^Labour Trade Master$/i }).click();
+    await page.getByText("Mason (Kadiya)").first().waitFor({ timeout: 5000 });
 
-    // Contractor Billing (RA) - Record Measurement + Edit/Delete buttons visible
-    await page.getByRole("button", { name: /Contractor Billing \(RA\)/i }).click();
+    // Contractor Billing (Direct Sidebar: Site Measurements -> RA Bills & Certificates)
+    await page.getByRole("button", { name: /Site Measurements \(MB\)/i }).click();
     await page.locator("table").first().waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /Record Measurement/i }).click();
     await page.getByPlaceholder("e.g. 6th Floor Wing B Slab").fill("E2E Terrace Slab");
@@ -115,6 +132,8 @@ async function run() {
     await page.locator('form input[type="number"]').nth(1).fill("10");
     await page.getByRole("button", { name: /Submit Measurement/i }).click();
     await page.getByText("E2E Terrace Slab").waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /RA Bills & Certificates/i }).click();
+    await page.getByText(/Contractor RA Bills & Payment Certificates/i).waitFor({ timeout: 5000 });
 
     // BOQ vs Material Control
     await page.getByRole("button", { name: /BOQ vs Material Control/i }).click();
@@ -157,7 +176,7 @@ async function run() {
     }
 
     console.log(
-      "Enterprise E2E Browser Verification PASSED (Role Master, Master Tables Hub, Full A4 Print Sheet, all 6 ERP modules)",
+      "Enterprise E2E Browser Verification PASSED (Fixed Sidebar Scroll Lock, Direct Sidebar Routes, Full A4 Print Sheet, all 6 ERP modules)",
     );
   } finally {
     serverProc.kill("SIGTERM");

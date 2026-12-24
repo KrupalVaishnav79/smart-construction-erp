@@ -1,21 +1,32 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   Bell,
+  BookOpen,
+  Boxes,
   Building2,
   ChevronDown,
   ClipboardCheck,
-  Database,
+  ClipboardList,
   FileSpreadsheet,
+  FileText,
+  Hammer,
   HardHat,
   Layers,
   LayoutDashboard,
   LogOut,
   MapPin,
+  Menu,
+  Package,
   Plus,
+  Receipt,
+  Ruler,
   Shield,
   ShoppingCart,
+  Store,
+  Truck,
   Users,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -65,20 +76,72 @@ const NAV_ITEMS: NavItem[] = [
     section: "Overview",
     icon: LayoutDashboard,
   },
+  // Purchase, GST & Accounts (Direct Sidebar Forms)
   {
     id: "purchase",
-    label: "Purchase, GST & Ledger",
-    section: "Procurement & Finance",
+    label: "Purchase Invoices",
+    section: "Purchase, GST & Accounts",
     icon: ShoppingCart,
     requiredPermission: "purchase:read",
   },
   {
+    id: "purchase-reg",
+    label: "Purchase Register",
+    section: "Purchase, GST & Accounts",
+    icon: BookOpen,
+    requiredPermission: "purchase:read",
+  },
+  {
+    id: "gst-reg",
+    label: "GST ITC Register",
+    section: "Purchase, GST & Accounts",
+    icon: Receipt,
+    requiredPermission: "purchase:read",
+  },
+  {
+    id: "inventory",
+    label: "Site Inventory Stock",
+    section: "Purchase, GST & Accounts",
+    icon: Boxes,
+    requiredPermission: "purchase:read",
+  },
+  {
+    id: "ledger",
+    label: "Accounts Ledger & Payables",
+    section: "Purchase, GST & Accounts",
+    icon: FileText,
+    requiredPermission: "purchase:read",
+  },
+  {
+    id: "vendors",
+    label: "Vendor / Supplier Master",
+    section: "Purchase, GST & Accounts",
+    icon: Store,
+    requiredPermission: "purchase:read",
+  },
+  // Contractor Billing (Direct Sidebar Forms)
+  {
     id: "billing",
-    label: "Contractor Billing (RA)",
-    section: "Procurement & Finance",
+    label: "Site Measurements (MB)",
+    section: "Contractor Billing (RA)",
     icon: ClipboardCheck,
     requiredPermission: "contractor:read",
   },
+  {
+    id: "billing-bills",
+    label: "RA Bills & Certificates",
+    section: "Contractor Billing (RA)",
+    icon: Receipt,
+    requiredPermission: "contractor:read",
+  },
+  {
+    id: "billing-masters",
+    label: "Contractors & Work Orders",
+    section: "Contractor Billing (RA)",
+    icon: Users,
+    requiredPermission: "contractor:read",
+  },
+  // Engineering & Field Operations
   {
     id: "boq",
     label: "BOQ vs Material Control",
@@ -96,49 +159,86 @@ const NAV_ITEMS: NavItem[] = [
   {
     id: "tenders",
     label: "Tenders & BG / EMD",
-    section: "Tenders & Workforce",
+    section: "Engineering & Field",
     icon: FileSpreadsheet,
     requiredPermission: "tender:read",
   },
   {
     id: "attendance",
     label: "Staff GPS & HR Reports",
-    section: "Tenders & Workforce",
+    section: "Engineering & Field",
     icon: MapPin,
     requiredPermission: "attendance:self",
   },
+  // Central Master Tables (Direct Sidebar Items)
   {
-    id: "sites",
-    label: "Project & Site Master",
-    section: "Master & Governance",
-    icon: Building2,
+    id: "masters",
+    label: "Material Master",
+    section: "Master Tables Catalog",
+    icon: Package,
     requiredPermission: "sites:read",
   },
   {
-    id: "masters",
-    label: "Master Tables Hub",
-    section: "Master & Governance",
-    icon: Database,
+    id: "master-units",
+    label: "Unit (UOM) Master",
+    section: "Master Tables Catalog",
+    icon: Ruler,
+    requiredPermission: "sites:read",
+  },
+  {
+    id: "master-trades",
+    label: "Labour Trade Master",
+    section: "Master Tables Catalog",
+    icon: Hammer,
+    requiredPermission: "sites:read",
+  },
+  {
+    id: "master-workers",
+    label: "Worker Master",
+    section: "Master Tables Catalog",
+    icon: HardHat,
+    requiredPermission: "sites:read",
+  },
+  {
+    id: "master-machinery",
+    label: "Machinery Master",
+    section: "Master Tables Catalog",
+    icon: Truck,
+    requiredPermission: "sites:read",
+  },
+  {
+    id: "master-activities",
+    label: "Work Activity Master",
+    section: "Master Tables Catalog",
+    icon: ClipboardList,
+    requiredPermission: "sites:read",
+  },
+  // System & Governance
+  {
+    id: "sites",
+    label: "Project & Site Master",
+    section: "System & Governance",
+    icon: Building2,
     requiredPermission: "sites:read",
   },
   {
     id: "users",
     label: "User Management",
-    section: "Master & Governance",
+    section: "System & Governance",
     icon: Users,
     requiredPermission: "users:read",
   },
   {
     id: "roles",
     label: "Role Master & Matrix",
-    section: "Master & Governance",
+    section: "System & Governance",
     icon: Shield,
     requiredPermission: "roles:read",
   },
   {
     id: "admin",
     label: "Audit Logs & System",
-    section: "Master & Governance",
+    section: "System & Governance",
     icon: Activity,
   },
 ];
@@ -157,8 +257,10 @@ export function App() {
   const [loginError, setLoginError] = useState("");
 
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [quickAction, setQuickAction] = useState<QuickActionSignal | null>(null);
   const [showQuickAddMenu, setShowQuickAddMenu] = useState(false);
+  const mainRef = useRef<HTMLElement | null>(null);
 
   const [sites, setSites] = useState<Site[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState("ALL");
@@ -362,27 +464,32 @@ export function App() {
   );
   const sections = Array.from(new Set(visibleNav.map((n) => n.section)));
 
+  function navigateTo(tabId: string) {
+    setActiveTab(tabId);
+    setMobileNavOpen(false);
+    mainRef.current?.scrollTo({ top: 0 });
+  }
+
   const quickActionsList = [
     { label: "+ Purchase Invoice", tab: "purchase", modal: "purchase", perm: "purchase:create" as Permission },
-    { label: "+ Supplier / Vendor", tab: "purchase", modal: "vendor", perm: "purchase:create" as Permission },
+    { label: "+ Supplier / Vendor", tab: "vendors", modal: "vendor", perm: "purchase:create" as Permission },
     { label: "+ Site Measurement", tab: "billing", modal: "measurement", perm: "measurement:create" as Permission },
-    { label: "+ Contractor / Work Order", tab: "billing", modal: "contractor", perm: "contractor:write" as Permission },
+    { label: "+ Contractor / Work Order", tab: "billing-masters", modal: "contractor", perm: "contractor:write" as Permission },
     { label: "+ BOQ Item", tab: "boq", modal: "boq", perm: "boq:write" as Permission },
     { label: "+ Daily Labour Attendance", tab: "dpr", modal: "labour", perm: "labour:mark" as Permission },
     { label: "+ Daily Progress Report (DPR)", tab: "dpr", modal: "dpr", perm: "dpr:submit" as Permission },
     { label: "+ New Tender", tab: "tenders", modal: "tender", perm: "tender:write" as Permission },
     { label: "+ Manual Staff Attendance", tab: "attendance", modal: "manual", perm: "attendance:manage" as Permission },
     { label: "+ Construction Site", tab: "sites", modal: "create", perm: "sites:write" as Permission },
-    { label: "+ Master Record (Catalog / UOM / Trade)", tab: "masters", modal: "create", perm: "sites:write" as Permission },
+    { label: "+ Material Master Record", tab: "masters", modal: "create", perm: "sites:write" as Permission },
     { label: "+ Onboard Staff User", tab: "users", modal: "create", perm: "users:write" as Permission },
     { label: "+ Custom Role", tab: "roles", modal: "create", perm: "roles:write" as Permission },
   ].filter((q) => can(q.perm));
 
-  return (
-    <div className="flex min-h-screen bg-slate-100">
-      {/* Enterprise Sidebar */}
-      <aside className="no-print hidden w-68 shrink-0 flex-col bg-slate-950 text-slate-200 md:flex">
-        <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-4">
+  const renderSidebarContent = () => (
+    <>
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+        <div className="flex items-center gap-3">
           <div className="rounded-xl bg-amber-500 p-2 text-slate-950">
             <Building2 className="h-5 w-5" />
           </div>
@@ -395,64 +502,132 @@ export function App() {
             </div>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white md:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-          {sections.map((section) => (
-            <div key={section}>
-              <div className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                {section}
-              </div>
-              <div className="space-y-1">
-                {visibleNav
-                  .filter((i) => i.section === section)
-                  .map((item) => {
-                    const Icon = item.icon;
-                    const active = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => setActiveTab(item.id)}
-                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
-                          active
-                            ? "bg-amber-500 text-slate-950 shadow-sm"
-                            : "text-slate-300 hover:bg-slate-900 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-              </div>
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {sections.map((section) => (
+          <div key={section}>
+            <div className="mb-1 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+              {section}
             </div>
-          ))}
-        </nav>
-
-        <div className="border-t border-slate-800 p-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold text-amber-400">
-              {user.name.slice(0, 2).toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-bold text-white">{user.name}</div>
-              <div className="truncate font-mono text-[10px] text-amber-400">
-                {user.role} · {user.employeeCode}
-              </div>
+            <div className="space-y-0.5">
+              {visibleNav
+                .filter((i) => i.section === section)
+                .map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => navigateTo(item.id)}
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
+                        active
+                          ? "bg-amber-500 text-slate-950 shadow-sm"
+                          : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
             </div>
           </div>
-          <button
-            onClick={handleLogout}
-            className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
-          >
-            <LogOut className="h-3.5 w-3.5" /> Sign Out
-          </button>
+        ))}
+      </nav>
+
+      <div className="shrink-0 border-t border-slate-800 p-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold text-amber-400">
+            {user.name.slice(0, 2).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-bold text-white">{user.name}</div>
+            <div className="truncate font-mono text-[10px] text-amber-400">
+              {user.role} · {user.employeeCode}
+            </div>
+          </div>
         </div>
+        <button
+          onClick={handleLogout}
+          className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+        >
+          <LogOut className="h-3.5 w-3.5" /> Sign Out
+        </button>
+      </div>
+    </>
+  );
+
+  const purchaseSectionMap: Record<
+    string,
+    "entries" | "purchase_reg" | "gst_reg" | "inventory" | "ledger" | "vendors"
+  > = {
+    purchase: "entries",
+    "purchase-reg": "purchase_reg",
+    "gst-reg": "gst_reg",
+    inventory: "inventory",
+    ledger: "ledger",
+    vendors: "vendors",
+  };
+
+  const billingSectionMap: Record<string, "measurements" | "bills" | "masters"> = {
+    billing: "measurements",
+    "billing-bills": "bills",
+    "billing-masters": "masters",
+  };
+
+  const masterSectionMap: Record<
+    string,
+    "materials" | "units" | "trades" | "workers" | "machinery" | "activities"
+  > = {
+    masters: "materials",
+    "master-units": "units",
+    "master-trades": "trades",
+    "master-workers": "workers",
+    "master-machinery": "machinery",
+    "master-activities": "activities",
+  };
+
+  return (
+    <div className="flex h-screen w-full overflow-hidden bg-slate-100">
+      {/* Desktop Sidebar — Fixed height viewport, scrolls independently from main content */}
+      <aside className="no-print hidden h-full w-72 shrink-0 flex-col overflow-hidden bg-slate-950 text-slate-200 md:flex">
+        {renderSidebarContent()}
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex flex-1 flex-col min-w-0">
-        <header className="no-print sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3 shadow-xs">
+      {/* Mobile Slide-Over Sidebar Drawer */}
+      {mobileNavOpen && (
+        <div className="no-print fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-950/60"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-72 flex-col overflow-hidden bg-slate-950 text-slate-200 shadow-2xl">
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Workspace Area — Header fixed on top, ONLY <main> scrolls */}
+      <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="no-print shrink-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3 shadow-xs">
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              aria-label="Open Navigation Menu"
+              onClick={() => setMobileNavOpen(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800 md:hidden"
+            >
+              <Menu className="h-4 w-4" /> Menu
+            </button>
+
             <select
               aria-label="Filter by Project Site"
               value={selectedSiteId}
@@ -501,7 +676,10 @@ export function App() {
                     {quickActionsList.map((item) => (
                       <button
                         key={item.label}
-                        onClick={() => triggerQuickAdd(item.tab, item.modal)}
+                        onClick={() => {
+                          setMobileNavOpen(false);
+                          triggerQuickAdd(item.tab, item.modal);
+                        }}
                         className="flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-amber-50 hover:text-slate-950"
                       >
                         {item.label}
@@ -511,18 +689,6 @@ export function App() {
                 )}
               </div>
             )}
-
-            <select
-              value={activeTab}
-              onChange={(e) => setActiveTab(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2 py-1 text-xs md:hidden"
-            >
-              {visibleNav.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.label}
-                </option>
-              ))}
-            </select>
 
             <div className="relative">
               <button
@@ -577,26 +743,29 @@ export function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-5 md:p-7">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-5 md:p-7">
           {activeTab === "dashboard" && (
             <DashboardPage
               siteId={selectedSiteId}
-              onNavigate={setActiveTab}
+              onNavigate={navigateTo}
               onQuickAction={triggerQuickAdd}
             />
           )}
-          {activeTab === "purchase" && (
+          {purchaseSectionMap[activeTab] && (
             <PurchasePage
               siteId={selectedSiteId}
               sites={sites}
               quickAction={quickAction}
+              activeSection={purchaseSectionMap[activeTab]}
             />
           )}
-          {activeTab === "billing" && (
+          {billingSectionMap[activeTab] && (
             <BillingPage
               siteId={selectedSiteId}
               sites={sites}
               quickAction={quickAction}
+              activeSection={billingSectionMap[activeTab]}
+              onNavigate={navigateTo}
             />
           )}
           {activeTab === "boq" && (
@@ -629,8 +798,12 @@ export function App() {
               quickAction={quickAction}
             />
           )}
-          {activeTab === "masters" && (
-            <MasterTablesPage sites={sites} quickAction={quickAction} />
+          {masterSectionMap[activeTab] && (
+            <MasterTablesPage
+              sites={sites}
+              quickAction={quickAction}
+              activeSection={masterSectionMap[activeTab]}
+            />
           )}
           {activeTab === "users" && (
             <UserManagementPage sites={sites} quickAction={quickAction} />
