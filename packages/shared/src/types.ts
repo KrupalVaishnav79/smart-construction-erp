@@ -1,4 +1,15 @@
-import type { UserRole } from "./roles.js";
+import type { Permission, UserRole } from "./roles.js";
+
+export interface RoleDefinition {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  isSystem: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface User {
   id: string;
@@ -6,7 +17,10 @@ export interface User {
   name: string;
   email: string;
   phone: string;
+  department?: string;
+  designation?: string;
   role: UserRole;
+  permissions?: Permission[];
   assignedSiteIds: string[];
   active: boolean;
   createdAt: string;

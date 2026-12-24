@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { AlertOctagon, Plus } from "lucide-react";
+import { AlertOctagon, Edit3, Plus } from "lucide-react";
 import type { BoqItem, MaterialConsumptionEntry, Site } from "@erp/shared";
 import { apiRequest, formatInr } from "../api";
+import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 
 interface EnrichedBoq extends BoqItem {
   metrics: {
@@ -21,22 +22,31 @@ export function BoqPage({
 }) {
   const [items, setItems] = useState<EnrichedBoq[]>([]);
   const [history, setHistory] = useState<MaterialConsumptionEntry[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+
+  // Modals
+  const [showConsumeModal, setShowConsumeModal] = useState(false);
+  const [showBoqModal, setShowBoqModal] = useState(false);
+  const [editingBoq, setEditingBoq] = useState<EnrichedBoq | null>(null);
 
   // Consumption form
   const [selectedBoqId, setSelectedBoqId] = useState("");
   const [qtyConsumed, setQtyConsumed] = useState("25");
   const [workArea, setWorkArea] = useState("6th Floor Beam & Slab");
 
-  // Add BOQ item form
-  const [newSiteId, setNewSiteId] = useState(siteId !== "ALL" ? siteId : sites[0]?.id ?? "");
+  // Add/Edit BOQ item form
+  const [newSiteId, setNewSiteId] = useState(
+    siteId !== "ALL" ? siteId : sites[0]?.id ?? "",
+  );
   const [itemCode, setItemCode] = useState("");
   const [category, setCategory] = useState("Civil Structure");
   const [materialName, setMaterialName] = useState("");
   const [unit, setUnit] = useState("Bags");
   const [approvedQty, setApprovedQty] = useState("1000");
   const [approvedRate, setApprovedRate] = useState("400");
+  const [alertThresholdPct, setAlertThresholdPct] = useState("90");
 
   async function loadAll() {
     setErr("");
@@ -61,6 +71,29 @@ export function BoqPage({
     loadAll();
   }, [siteId, sites.length]);
 
+  function openNewBoqModal() {
+    setEditingBoq(null);
+    setItemCode("");
+    setMaterialName("");
+    setApprovedQty("1000");
+    setApprovedRate("400");
+    setAlertThresholdPct("90");
+    setShowBoqModal(true);
+  }
+
+  function openEditBoqModal(b: EnrichedBoq) {
+    setEditingBoq(b);
+    setNewSiteId(b.siteId);
+    setItemCode(b.itemCode);
+    setCategory(b.category);
+    setMaterialName(b.materialName);
+    setUnit(b.unit);
+    setApprovedQty(String(b.approvedQty));
+    setApprovedRate(String(b.approvedRate));
+    setAlertThresholdPct(String(b.alertThresholdPct));
+    setShowBoqModal(true);
+  }
+
   async function handleRecordConsumption(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
@@ -80,9 +113,10 @@ export function BoqPage({
           workArea,
         }),
       });
+      setShowConsumeModal(false);
       setMsg(
         res.metrics.status === "EXCEEDED"
-          ? `ALERT: ${res.boq.materialName} exceeded BOQ! Remaining balance: ${res.metrics.remainingBoqBalance} ${res.boq.unit}. Notification sent to HO.`
+          ? `CRITICAL ALERT: ${res.boq.materialName} exceeded BOQ! Remaining balance: ${res.metrics.remainingBoqBalance} ${res.boq.unit}.`
           : `Recorded consumption. Remaining BOQ balance: ${res.metrics.remainingBoqBalance} ${res.boq.unit}.`,
       );
       await loadAll();
@@ -91,193 +125,137 @@ export function BoqPage({
     }
   }
 
-  async function handleAddBoq(e: React.FormEvent) {
+  async function handleSaveBoq(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
+    const payload = {
+      siteId: newSiteId || sites[0]?.id,
+      itemCode,
+      category,
+      materialName,
+      unit,
+      approvedQty: Number(approvedQty),
+      approvedRate: Number(approvedRate),
+      alertThresholdPct: Number(alertThresholdPct),
+    };
     try {
-      await apiRequest("/api/boq", {
-        method: "POST",
-        body: JSON.stringify({
-          siteId: newSiteId || sites[0]?.id,
-          itemCode,
-          category,
-          materialName,
-          unit,
-          approvedQty: Number(approvedQty),
-          approvedRate: Number(approvedRate),
-        }),
-      });
-      setItemCode("");
-      setMaterialName("");
-      setMsg("New BOQ item added.");
+      if (editingBoq) {
+        await apiRequest(`/api/boq/${editingBoq.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Updated BOQ limits for ${materialName}.`);
+      } else {
+        await apiRequest("/api/boq", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setMsg(`Added new BOQ item ${materialName}.`);
+      }
+      setShowBoqModal(false);
       await loadAll();
     } catch (error: unknown) {
-      setErr(error instanceof Error ? error.message : "Failed to add BOQ item");
+      setErr(error instanceof Error ? error.message : "Failed to save BOQ item");
     }
   }
 
+  const totalBoqVal = items.reduce((a, b) => a + b.approvedQty * b.approvedRate, 0);
+  const totalConsumedVal = items.reduce(
+    (a, b) => a + b.consumedQty * b.approvedRate,
+    0,
+  );
+  const exceededCount = items.filter((i) => i.metrics.status === "EXCEEDED").length;
+
+  const filteredItems = items.filter(
+    (i) => statusFilter === "ALL" || i.metrics.status === statusFilter,
+  );
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">
-          3. BOQ vs Actual Material Consumption Control
-        </h2>
-        <p className="text-sm text-slate-500">
-          Tracks Approved BOQ Quantities vs Purchased vs Actual Consumption, remaining balance, and automatic excess consumption alerts.
-        </p>
-      </div>
+      <PageHeader
+        title="3. BOQ vs Actual Material Consumption Control"
+        subtitle="Monitors approved BOQ quantities vs site purchases vs actual consumption, with automated excess consumption alerts."
+        actions={
+          <>
+            <button
+              onClick={() => setShowConsumeModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              Record Material Issue
+            </button>
+            <button
+              onClick={openNewBoqModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" /> Add BOQ Item
+            </button>
+          </>
+        }
+      />
 
       {msg && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-900">
           {msg}
         </div>
       )}
       {err && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-medium text-red-700">
           {err}
         </div>
       )}
 
-      {/* Record Consumption + Add BOQ */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <form
-          onSubmit={handleRecordConsumption}
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-        >
-          <h3 className="mb-3 font-semibold text-slate-900">
-            Record Daily Material Consumption
-          </h3>
-          <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                BOQ Material
-              </label>
-              <select
-                value={selectedBoqId}
-                onChange={(e) => setSelectedBoqId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                required
-              >
-                {items.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.materialName} ({b.consumedQty}/{b.approvedQty} {b.unit})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">
-                  Qty Used Today
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={qtyConsumed}
-                  onChange={(e) => setQtyConsumed(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  required
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">
-                  Work Area
-                </label>
-                <input
-                  value={workArea}
-                  onChange={(e) => setWorkArea(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  required
-                />
-              </div>
-            </div>
-            <button
-              type="submit"
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-            >
-              Record Consumption & Check BOQ Limit
-            </button>
+      {/* Financial BOQ Summary */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500">
+            APPROVED BOQ MATERIAL VALUE
           </div>
-        </form>
-
-        <form
-          onSubmit={handleAddBoq}
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-        >
-          <h3 className="mb-3 font-semibold text-slate-900">
-            Add Approved BOQ Quantity
-          </h3>
-          <div className="grid grid-cols-2 gap-2.5">
-            <select
-              value={newSiteId}
-              onChange={(e) => setNewSiteId(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-            >
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <input
-              placeholder="Code (e.g. MAT-BRK-01)"
-              value={itemCode}
-              onChange={(e) => setItemCode(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
-            <input
-              placeholder="Material Name"
-              value={materialName}
-              onChange={(e) => setMaterialName(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
-            <input
-              placeholder="Category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
-            <div className="flex gap-1">
-              <input
-                type="number"
-                placeholder="Approved Qty"
-                value={approvedQty}
-                onChange={(e) => setApprovedQty(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
-                required
-              />
-              <input
-                placeholder="Unit"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-                required
-              />
-            </div>
-            <input
-              type="number"
-              placeholder="Approved Rate (₹)"
-              value={approvedRate}
-              onChange={(e) => setApprovedRate(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
+          <div className="mt-1 text-2xl font-extrabold text-slate-900">
+            {formatInr(totalBoqVal)}
           </div>
-          <button
-            type="submit"
-            className="mt-3 inline-flex items-center gap-1 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500">
+            ACTUAL CONSUMED VALUE
+          </div>
+          <div className="mt-1 text-2xl font-extrabold text-amber-700">
+            {formatInr(totalConsumedVal)}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500">
+            EXCESS CONSUMPTION ALERTS
+          </div>
+          <div
+            className={`mt-1 text-2xl font-extrabold ${
+              exceededCount > 0 ? "text-red-600" : "text-emerald-700"
+            }`}
           >
-            <Plus className="h-4 w-4" /> Save BOQ Item
+            {exceededCount} Item(s)
+          </div>
+        </div>
+      </div>
+
+      {/* Filter Pills */}
+      <div className="flex flex-wrap gap-2">
+        {["ALL", "OK", "WARNING", "EXCEEDED"].map((st) => (
+          <button
+            key={st}
+            onClick={() => setStatusFilter(st)}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold ${
+              statusFilter === st
+                ? "bg-slate-950 text-white"
+                : "border border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            {st}
           </button>
-        </form>
+        ))}
       </div>
 
       {/* Site-wise BOQ vs Actual Table */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
@@ -289,15 +267,16 @@ export function BoqPage({
               <th className="px-4 py-3 text-right">Stock in Hand</th>
               <th className="px-4 py-3">Utilization</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Edit</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {items.map((b) => (
+            {filteredItems.map((b) => (
               <tr key={b.id}>
                 <td className="px-4 py-3">
-                  <div className="font-semibold text-slate-900">{b.materialName}</div>
+                  <div className="font-bold text-slate-900">{b.materialName}</div>
                   <div className="text-xs text-slate-500">
-                    {b.itemCode} · Rate {formatInr(b.approvedRate)}/{b.unit}
+                    {b.itemCode} · {formatInr(b.approvedRate)}/{b.unit}
                   </div>
                 </td>
                 <td className="px-4 py-3 text-right">
@@ -337,20 +316,19 @@ export function BoqPage({
                   </div>
                 </td>
                 <td className="px-4 py-3">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
-                      b.metrics.status === "EXCEEDED"
-                        ? "bg-red-100 text-red-800"
-                        : b.metrics.status === "WARNING"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-emerald-100 text-emerald-800"
-                    }`}
+                  <StatusBadge
+                    status={b.metrics.status}
+                    label={b.metrics.status}
+                  />
+                </td>
+                <td className="px-4 py-3">
+                  <button
+                    onClick={() => openEditBoqModal(b)}
+                    className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                    title="Revise BOQ"
                   >
-                    {b.metrics.status === "EXCEEDED" && (
-                      <AlertOctagon className="h-3 w-3" />
-                    )}
-                    {b.metrics.status}
-                  </span>
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}
@@ -359,26 +337,186 @@ export function BoqPage({
       </div>
 
       {/* Recent Consumption Logs */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-3 font-semibold text-slate-900">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <h3 className="mb-3 text-sm font-bold text-slate-900">
           Site-wise Consumption History
         </h3>
         <div className="space-y-2 text-sm">
-          {history.slice(0, 8).map((h) => (
+          {history.slice(0, 10).map((h) => (
             <div
               key={h.id}
-              className="flex flex-wrap items-center justify-between rounded border border-slate-100 bg-slate-50 px-3 py-2"
+              className="flex flex-wrap items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5"
             >
               <div>
                 <strong>{h.materialName}</strong> · {h.workArea}
               </div>
-              <div className="text-xs text-slate-600">
+              <div className="text-xs font-semibold text-slate-600">
                 -{h.qtyConsumed} {h.unit} on {h.consumptionDate}
               </div>
             </div>
           ))}
         </div>
       </div>
+
+      {/* Record Consumption Modal */}
+      <Modal
+        open={showConsumeModal}
+        onClose={() => setShowConsumeModal(false)}
+        title="Record Daily Material Issue / Consumption"
+        subtitle="Automatically deducts site stock and triggers Head Office alerts if BOQ limits are exceeded."
+      >
+        <form onSubmit={handleRecordConsumption} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              BOQ Material
+            </label>
+            <select
+              value={selectedBoqId}
+              onChange={(e) => setSelectedBoqId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            >
+              {items.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.materialName} ({b.consumedQty}/{b.approvedQty} {b.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Quantity Used
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                value={qtyConsumed}
+                onChange={(e) => setQtyConsumed(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Work Area / Structure
+              </label>
+              <input
+                value={workArea}
+                onChange={(e) => setWorkArea(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowConsumeModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              <AlertOctagon className="h-4 w-4" /> Log & Check Limit
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add / Edit BOQ Item Modal */}
+      <Modal
+        open={showBoqModal}
+        onClose={() => setShowBoqModal(false)}
+        title={editingBoq ? `Revise BOQ — ${editingBoq.materialName}` : "Add Approved BOQ Item"}
+      >
+        <form onSubmit={handleSaveBoq} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={newSiteId}
+              onChange={(e) => setNewSiteId(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              disabled={Boolean(editingBoq)}
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <input
+              placeholder="Code (e.g. MAT-BRK-01)"
+              value={itemCode}
+              onChange={(e) => setItemCode(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+              required
+            />
+            <input
+              placeholder="Material Name"
+              value={materialName}
+              onChange={(e) => setMaterialName(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Approved Qty"
+              value={approvedQty}
+              onChange={(e) => setApprovedQty(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Unit"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Approved Rate (₹)"
+              value={approvedRate}
+              onChange={(e) => setApprovedRate(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Alert Threshold %"
+              value={alertThresholdPct}
+              onChange={(e) => setAlertThresholdPct(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowBoqModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-bold text-white"
+            >
+              {editingBoq ? "Save Revision" : "Save BOQ Item"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

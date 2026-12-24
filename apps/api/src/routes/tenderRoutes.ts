@@ -108,6 +108,43 @@ export function createTenderRouter(store: ErpStore, config: AppConfig): Router {
   });
 
   router.post(
+    "/tenders/:id/checklist",
+    requireAuth,
+    requirePermission("tender:write"),
+    async (req, res) => {
+      const docName =
+        typeof req.body?.documentName === "string" ? req.body.documentName.trim() : "";
+      if (docName.length < 2) {
+        res.status(400).json({ error: "Document name must be at least 2 characters" });
+        return;
+      }
+      const updated = await store.updateById<Tender>("tenders", String(req.params.id), (cur) => ({
+        ...cur,
+        checklist: [
+          ...cur.checklist,
+          {
+            id: `chk_${newId("c").slice(-6)}`,
+            documentName: docName,
+            required: req.body?.required !== false,
+            verified: false,
+          },
+        ],
+        updatedAt: nowIso(),
+      }));
+      if (!updated) {
+        res.status(404).json({ error: "Tender not found" });
+        return;
+      }
+      res.status(201).json({
+        tender: {
+          ...updated,
+          checklistSummary: evaluateTenderChecklist(updated.checklist),
+        },
+      });
+    },
+  );
+
+  router.post(
     "/tenders/:id/checklist/:itemId",
     requireAuth,
     requirePermission("tender:verify"),

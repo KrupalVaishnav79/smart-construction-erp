@@ -1,12 +1,13 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { USER_ROLES } from "@erp/shared";
+import type { RoleDefinition } from "@erp/shared";
 import type { ErpStore, UserRecord } from "../db/store.js";
 import type { AppConfig } from "../config.js";
 import {
   createAuthMiddleware,
   requirePermission,
+  resolvePermissionsForRole,
   signToken,
   stripPassword,
 } from "../middleware/auth.js";
@@ -23,17 +24,25 @@ const createUserSchema = z.object({
   name: z.string().min(2).max(120),
   email: z.string().email(),
   phone: z.string().min(6).max(24),
+  department: z.string().max(80).optional(),
+  designation: z.string().max(80).optional(),
   password: z.string().min(8).max(72),
-  role: z.enum(USER_ROLES),
+  role: z.string().min(2).max(40),
   assignedSiteIds: z.array(z.string()).default([]),
 });
 
 const updateUserSchema = z.object({
-  role: z.enum(USER_ROLES).optional(),
+  role: z.string().min(2).max(40).optional(),
   assignedSiteIds: z.array(z.string()).optional(),
   active: z.boolean().optional(),
   name: z.string().min(2).max(120).optional(),
   phone: z.string().min(6).max(24).optional(),
+  department: z.string().max(80).optional(),
+  designation: z.string().max(80).optional(),
+});
+
+const resetPasswordSchema = z.object({
+  newPassword: z.string().min(8).max(72),
 });
 
 export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
@@ -64,6 +73,7 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
       return;
     }
 
+    const permissions = await resolvePermissionsForRole(store, user.role);
     const token = signToken(user, config.jwtSecret);
     res.cookie("erp_token", token, {
       httpOnly: true,
@@ -74,7 +84,7 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
 
     res.json({
       token,
-      user: stripPassword(user),
+      user: stripPassword(user, permissions),
     });
   });
 
@@ -106,7 +116,12 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
         return;
       }
       const user = await store.findById<UserRecord>("users", decoded.userId);
-      res.json({ user: user && user.active ? stripPassword(user) : null });
+      if (!user || !user.active) {
+        res.json({ user: null });
+        return;
+      }
+      const permissions = await resolvePermissionsForRole(store, user.role);
+      res.json({ user: stripPassword(user, permissions) });
     } catch {
       res.json({ user: null });
     }
@@ -118,18 +133,51 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
       res.status(404).json({ error: "User not found" });
       return;
     }
-    res.json({ user: stripPassword(user) });
+    res.json({ user: stripPassword(user, req.auth!.permissions) });
   });
 
-  router.get("/users", requireAuth, requirePermission("users:read"), async (_req, res) => {
-    const users = await store.findAll<UserRecord>("users");
-    res.json({ users: users.map(stripPassword) });
+  router.get("/users", requireAuth, requirePermission("users:read"), async (req, res) => {
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+    const roleFilter =
+      typeof req.query.role === "string" && req.query.role !== "ALL"
+        ? req.query.role
+        : undefined;
+    const statusFilter =
+      typeof req.query.status === "string" ? req.query.status : undefined;
+
+    const users = await store.findAll<UserRecord>("users", (u) => {
+      if (roleFilter && u.role !== roleFilter) return false;
+      if (statusFilter === "ACTIVE" && !u.active) return false;
+      if (statusFilter === "SUSPENDED" && u.active) return false;
+      if (
+        search &&
+        !`${u.name} ${u.email} ${u.employeeCode} ${u.department ?? ""} ${u.designation ?? ""}`
+          .toLowerCase()
+          .includes(search)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    res.json({ users: users.map((u) => stripPassword(u)) });
   });
 
   router.post("/users", requireAuth, requirePermission("users:write"), async (req, res) => {
     const parsed = createUserSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid user payload" });
+      return;
+    }
+
+    const roleCode = parsed.data.role.trim().toUpperCase();
+    const roleDefs = await store.findAll<RoleDefinition>(
+      "roles",
+      (r) => r.code.toUpperCase() === roleCode,
+    );
+    if (roleDefs.length === 0) {
+      res.status(400).json({ error: `Role '${roleCode}' does not exist in Role Master` });
       return;
     }
 
@@ -147,11 +195,13 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
     const created = await store.runInTransaction(async (tx) => {
       const record: UserRecord = {
         id: newId("usr"),
-        employeeCode: parsed.data.employeeCode.trim(),
+        employeeCode: parsed.data.employeeCode.trim().toUpperCase(),
         name: parsed.data.name.trim(),
         email: emailLower,
         phone: parsed.data.phone.trim(),
-        role: parsed.data.role,
+        department: parsed.data.department?.trim() || "Engineering",
+        designation: parsed.data.designation?.trim() || roleDefs[0].name,
+        role: roleCode,
         assignedSiteIds: parsed.data.assignedSiteIds,
         active: true,
         createdAt: nowIso(),
@@ -162,9 +212,9 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
         userId: req.auth!.userId,
         userName: req.auth!.name,
         action: "CREATE_USER",
-        module: "HR",
+        module: "USER_MANAGEMENT",
         referenceId: record.id,
-        detail: `Created ${record.role} account for ${record.email}`,
+        detail: `Created ${record.role} account for ${record.name} (${record.email})`,
       });
       return record;
     });
@@ -175,27 +225,91 @@ export function createAuthRouter(store: ErpStore, config: AppConfig): Router {
   router.patch("/users/:id", requireAuth, requirePermission("users:write"), async (req, res) => {
     const parsed = updateUserSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: "Invalid update payload" });
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid update payload" });
       return;
     }
-    const updated = await store.updateById<UserRecord>(
-      "users",
-      String(req.params.id),
-      (cur) => ({
-        ...cur,
-        ...(parsed.data.role ? { role: parsed.data.role } : {}),
-        ...(parsed.data.assignedSiteIds ? { assignedSiteIds: parsed.data.assignedSiteIds } : {}),
-        ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
-        ...(parsed.data.name ? { name: parsed.data.name } : {}),
-        ...(parsed.data.phone ? { phone: parsed.data.phone } : {}),
-      }),
-    );
+
+    let nextRole = parsed.data.role?.trim().toUpperCase();
+    if (nextRole) {
+      const roleDefs = await store.findAll<RoleDefinition>(
+        "roles",
+        (r) => r.code.toUpperCase() === nextRole,
+      );
+      if (roleDefs.length === 0) {
+        res.status(400).json({ error: `Role '${nextRole}' does not exist in Role Master` });
+        return;
+      }
+    }
+
+    const updated = await store.runInTransaction(async (tx) => {
+      const u = await tx.updateById<UserRecord>(
+        "users",
+        String(req.params.id),
+        (cur) => ({
+          ...cur,
+          ...(nextRole ? { role: nextRole } : {}),
+          ...(parsed.data.assignedSiteIds ? { assignedSiteIds: parsed.data.assignedSiteIds } : {}),
+          ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
+          ...(parsed.data.name ? { name: parsed.data.name.trim() } : {}),
+          ...(parsed.data.phone ? { phone: parsed.data.phone.trim() } : {}),
+          ...(parsed.data.department !== undefined ? { department: parsed.data.department.trim() } : {}),
+          ...(parsed.data.designation !== undefined ? { designation: parsed.data.designation.trim() } : {}),
+        }),
+      );
+      if (!u) return null;
+      await writeAuditLog(tx, {
+        userId: req.auth!.userId,
+        userName: req.auth!.name,
+        action: "UPDATE_USER",
+        module: "USER_MANAGEMENT",
+        referenceId: u.id,
+        detail: `Updated ${u.name} (role=${u.role}, active=${u.active}, sites=${u.assignedSiteIds.length})`,
+      });
+      return u;
+    });
+
     if (!updated) {
       res.status(404).json({ error: "User not found" });
       return;
     }
     res.json({ user: stripPassword(updated) });
   });
+
+  router.post(
+    "/users/:id/reset-password",
+    requireAuth,
+    requirePermission("users:write"),
+    async (req, res) => {
+      const parsed = resetPasswordSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Password must be at least 8 characters" });
+        return;
+      }
+      const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+      const updated = await store.runInTransaction(async (tx) => {
+        const u = await tx.updateById<UserRecord>(
+          "users",
+          String(req.params.id),
+          (cur) => ({ ...cur, passwordHash }),
+        );
+        if (!u) return null;
+        await writeAuditLog(tx, {
+          userId: req.auth!.userId,
+          userName: req.auth!.name,
+          action: "RESET_USER_PASSWORD",
+          module: "USER_MANAGEMENT",
+          referenceId: u.id,
+          detail: `Admin reset password for ${u.email}`,
+        });
+        return u;
+      });
+      if (!updated) {
+        res.status(404).json({ error: "User not found" });
+        return;
+      }
+      res.json({ ok: true });
+    },
+  );
 
   return router;
 }

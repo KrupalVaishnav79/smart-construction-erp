@@ -25,6 +25,7 @@ import {
   requirePermission,
 } from "../middleware/auth.js";
 import { newId, nowIso, todayIso } from "../utils/id.js";
+import { writeAuditLog } from "../services/notificationService.js";
 
 const siteSchema = z.object({
   code: z.string().min(2).max(32),
@@ -37,7 +38,10 @@ const siteSchema = z.object({
   geofenceRadiusMeters: z.number().min(20).max(5000).default(200),
   budgetAmount: z.number().positive(),
   startDate: z.string().min(8),
+  status: z.enum(["ACTIVE", "COMPLETED", "ON_HOLD"]).default("ACTIVE"),
 });
+
+const updateSiteSchema = siteSchema.partial();
 
 const vendorSchema = z.object({
   name: z.string().min(2).max(120),
@@ -68,11 +72,55 @@ export function createMasterRouter(store: ErpStore, config: AppConfig): Router {
     const site: Site = {
       id: newId("site"),
       ...parsed.data,
-      status: "ACTIVE",
+      code: parsed.data.code.trim().toUpperCase(),
       createdAt: nowIso(),
     };
-    await store.insert("sites", site);
+    await store.runInTransaction(async (tx) => {
+      await tx.insert("sites", site);
+      await writeAuditLog(tx, {
+        userId: req.auth!.userId,
+        userName: req.auth!.name,
+        action: "CREATE_SITE",
+        module: "SITE_MASTER",
+        referenceId: site.id,
+        detail: `Created site ${site.code} (${site.name})`,
+      });
+    });
     res.status(201).json({ site });
+  });
+
+  router.patch("/sites/:id", requireAuth, requirePermission("sites:write"), async (req, res) => {
+    const parsed = updateSiteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid site update" });
+      return;
+    }
+    const updated = await store.runInTransaction(async (tx) => {
+      const site = await tx.updateById<Site>(
+        "sites",
+        String(req.params.id),
+        (cur) => ({
+          ...cur,
+          ...parsed.data,
+          ...(parsed.data.code ? { code: parsed.data.code.trim().toUpperCase() } : {}),
+        }),
+      );
+      if (!site) return null;
+      await writeAuditLog(tx, {
+        userId: req.auth!.userId,
+        userName: req.auth!.name,
+        action: "UPDATE_SITE",
+        module: "SITE_MASTER",
+        referenceId: site.id,
+        detail: `Updated site ${site.code} (status=${site.status})`,
+      });
+      return site;
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Site not found" });
+      return;
+    }
+    res.json({ site: updated });
   });
 
   router.get("/vendors", requireAuth, requirePermission("purchase:read"), async (_req, res) => {
@@ -89,10 +137,29 @@ export function createMasterRouter(store: ErpStore, config: AppConfig): Router {
     const vendor: Vendor = {
       id: newId("vnd"),
       ...parsed.data,
+      gstin: parsed.data.gstin.trim().toUpperCase(),
       createdAt: nowIso(),
     };
     await store.insert("vendors", vendor);
     res.status(201).json({ vendor });
+  });
+
+  router.patch("/vendors/:id", requireAuth, requirePermission("purchase:create"), async (req, res) => {
+    const parsed = vendorSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid vendor update" });
+      return;
+    }
+    const updated = await store.updateById<Vendor>(
+      "vendors",
+      String(req.params.id),
+      (cur) => ({ ...cur, ...parsed.data }),
+    );
+    if (!updated) {
+      res.status(404).json({ error: "Vendor not found" });
+      return;
+    }
+    res.json({ vendor: updated });
   });
 
   router.get("/dashboard", requireAuth, async (req, res) => {
@@ -142,7 +209,7 @@ export function createMasterRouter(store: ErpStore, config: AppConfig): Router {
     const totalPurchaseSpend = round2(
       postedPurchases.reduce((acc, p) => acc + p.grandTotal, 0),
     );
-    const pendingPurchases = purchases.filter((p) => p.status === "SUBMITTED").length;
+    const pendingPurchasesList = purchases.filter((p) => p.status === "SUBMITTED");
 
     const boqAlerts = boqItems
       .map((item) => ({ item, metrics: calculateBoqMetrics(item) }))
@@ -167,11 +234,53 @@ export function createMasterRouter(store: ErpStore, config: AppConfig): Router {
       (n) => !n.readByUserIds.includes(req.auth!.userId),
     ).length;
 
+    const siteAnalytics = sites.map((site) => {
+      const sitePurchaseSpend = round2(
+        postedPurchases
+          .filter((p) => p.siteId === site.id)
+          .reduce((a, b) => a + b.grandTotal, 0),
+      );
+      const siteContractorBilling = round2(
+        bills
+          .filter((b) => b.siteId === site.id)
+          .reduce((a, b) => a + b.grossAmount, 0),
+      );
+      const siteLabourToday = labourToday.filter(
+        (l) => l.siteId === site.id && l.shift !== "ABSENT",
+      ).length;
+      const siteBoqAlerts = boqAlerts.filter((b) => b.item.siteId === site.id).length;
+
+      return {
+        siteId: site.id,
+        siteCode: site.code,
+        siteName: site.name,
+        city: site.city,
+        budgetAmount: site.budgetAmount,
+        purchaseSpend: sitePurchaseSpend,
+        contractorBilling: siteContractorBilling,
+        labourToday: siteLabourToday,
+        boqAlerts: siteBoqAlerts,
+      };
+    });
+
+    const catMap = new Map<string, number>();
+    for (const l of labourToday) {
+      if (l.shift === "ABSENT") continue;
+      catMap.set(l.category, (catMap.get(l.category) ?? 0) + 1);
+    }
+    const labourByCategory = Array.from(catMap.entries()).map(([category, count]) => ({
+      category,
+      count,
+    }));
+
+    const pendingDprsList = dprs.filter((d) => d.status === "SUBMITTED");
+    const pendingBillsList = bills.filter((b) => b.status === "GENERATED");
+
     res.json({
       summary: {
         activeSitesCount: sites.filter((s) => s.status === "ACTIVE").length,
         totalPurchaseSpend,
-        pendingPurchases,
+        pendingPurchases: pendingPurchasesList.length,
         boqAlertsCount: boqAlerts.length,
         boqExcessCount: boqAlerts.filter((b) => b.metrics.status === "EXCEEDED").length,
         totalContractorPayable,
@@ -180,10 +289,17 @@ export function createMasterRouter(store: ErpStore, config: AppConfig): Router {
         staffCheckedInToday: staffAttendance.length,
         labourCountToday: labourToday.filter((l) => l.shift !== "ABSENT").length,
         dprsSubmittedToday: dprs.filter((d) => d.reportDate === today).length,
-        pendingDprApprovals: dprs.filter((d) => d.status === "SUBMITTED").length,
+        pendingDprApprovals: pendingDprsList.length,
         unreadNotifications,
       },
       sites,
+      siteAnalytics,
+      labourByCategory,
+      pendingApprovals: {
+        purchases: pendingPurchasesList.slice(0, 5),
+        dprs: pendingDprsList.slice(0, 5),
+        bills: pendingBillsList.slice(0, 5),
+      },
       boqAlerts: boqAlerts.map((b) => ({
         id: b.item.id,
         siteId: b.item.siteId,

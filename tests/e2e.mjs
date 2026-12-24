@@ -57,42 +57,73 @@ async function run() {
     await page.goto(baseUrl, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Sign In to ERP Portal" }).click();
 
-    await page.getByText("Head Office Executive Dashboard").waitFor({ timeout: 10000 });
+    await page.getByText("Head Office Executive Command Center").waitFor({ timeout: 10000 });
+    await page.getByText("Site-wise Material Spend & Contractor Billing").waitFor({ timeout: 5000 });
 
-    // Module 1: Purchase & 4-Way Auto-Sync
-    await page.getByRole("button", { name: /1\. Purchase & 4-Sync/i }).click();
-    await page.getByPlaceholder("INV-2026-2055").fill("INV-E2E-777");
+    // Role Master & Matrix
+    await page.getByRole("button", { name: /Role Master & Matrix/i }).click();
+    await page.getByText("Role Master & Dynamic Permission Matrix").waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Create Custom Role/i }).click();
+    await page.getByPlaceholder("e.g. STORE_KEEPER").fill("QA_INSPECTOR");
+    await page.getByPlaceholder("e.g. Site Storekeeper").fill("Quality Inspector");
+    await page
+      .getByPlaceholder("Manages inward challans, site inventory, and material issue logs")
+      .fill("Checks site concrete cubes and DPR quality");
+    await page.getByRole("button", { name: /^Create Role$/i }).click();
+    await page.getByText("QA_INSPECTOR").first().waitFor({ timeout: 5000 });
+
+    // User Management
+    await page.getByRole("button", { name: /User Management/i }).click();
+    await page.getByText("User Management & Site Access Control").waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Onboard Staff User/i }).click();
+    await page.getByPlaceholder("EMP-012").fill("EMP-090");
+    await page.getByPlaceholder("Rajesh Chauhan").fill("Nilesh Patel");
+    await page.getByPlaceholder("rajesh@constructionerp.in").fill("nilesh@constructionerp.in");
+    await page.getByRole("button", { name: /Create Staff Account/i }).click();
+    await page.getByText("Nilesh Patel", { exact: true }).waitFor({ timeout: 5000 });
+
+    // Project & Site Master
+    await page.getByRole("button", { name: /Project & Site Master/i }).click();
+    await page.getByText("Project & Site Master (Geofence & Budget Configuration)").waitFor({
+      timeout: 5000,
+    });
+
+    // Purchase, GST & Ledger (via Modal)
+    await page.getByRole("button", { name: /Purchase, GST & Ledger/i }).click();
+    await page.getByRole("button", { name: /New Purchase Invoice/i }).click();
+    await page.getByPlaceholder("INV-2026-2055").fill("INV-E2E-888");
     await page.getByRole("button", { name: /Submit Purchase Entry/i }).click();
-    await page.getByText(/INV-E2E-777/).first().waitFor({ timeout: 5000 });
+    await page.getByText(/INV-E2E-888/).first().waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /Accounts Ledger/i }).click();
     await page.getByText("Double-Entry Balanced ✓").waitFor({ timeout: 5000 });
 
-    // Module 2: Contractor Billing
-    await page.getByRole("button", { name: /2\. Contractor Billing/i }).click();
-    await page.getByText(/Pending Site Measurements/i).waitFor({ timeout: 5000 });
+    // Contractor Billing (RA)
+    await page.getByRole("button", { name: /Contractor Billing \(RA\)/i }).click();
+    await page.getByText(/Contractor Billing, Measurement Book/i).waitFor({ timeout: 5000 });
 
-    // Module 3: BOQ vs Actual
-    await page.getByRole("button", { name: /3\. BOQ vs Actual/i }).click();
+    // BOQ vs Material Control
+    await page.getByRole("button", { name: /BOQ vs Material Control/i }).click();
     await page.locator("table").getByText("OPC 53 Grade Cement").first().waitFor({ timeout: 5000 });
 
-    // Module 4: Tenders & BG/EMD
-    await page.getByRole("button", { name: /4\. Tenders & BG\/EMD/i }).click();
+    // Tenders & BG / EMD
+    await page.getByRole("button", { name: /Tenders & BG \/ EMD/i }).click();
     await page.getByText("BG / EMD Register & Automated Expiry Tracking").waitFor({ timeout: 5000 });
 
-    // Module 5: Staff GPS & HR
-    await page.getByRole("button", { name: /5\. Staff GPS & HR/i }).click();
+    // Staff GPS & HR Reports
+    await page.getByRole("button", { name: /Staff GPS & HR Reports/i }).click();
     await page.getByRole("button", { name: /GPS Punch In/i }).click();
     await page.getByText(/Punched IN at/i).waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /Punch Out/i }).click();
     await page.getByText(/Punched OUT/i).waitFor({ timeout: 5000 });
 
-    // Module 6: Labour & DPR
-    await page.getByRole("button", { name: /6\. Labour & DPR/i }).click();
+    // Labour Muster & DPR
+    await page.getByRole("button", { name: /Labour Muster & DPR/i }).click();
     await page.getByText("Today's Labour Deployment").waitFor({ timeout: 5000 });
 
-    // System, Users & AI
-    await page.getByRole("button", { name: /System, Users & AI/i }).click();
+    // Audit Logs & System
+    await page.getByRole("button", { name: /Audit Logs & System/i }).click();
     await page.getByText("DETERMINISTIC_ZERO_AI").waitFor({ timeout: 5000 });
+    await page.getByText("Enterprise Audit Trail").waitFor({ timeout: 5000 });
 
     await browser.close();
 
@@ -102,7 +133,9 @@ async function run() {
       );
     }
 
-    console.log("E2E Browser Verification PASSED (all 6 modules + GPS + 4-way ledger sync)");
+    console.log(
+      "Enterprise E2E Browser Verification PASSED (Role Master, User Mgmt, Site Master, all 6 ERP modules, Audit Trail)",
+    );
   } finally {
     serverProc.kill("SIGTERM");
     fs.rmSync(tmpDir, { recursive: true, force: true });

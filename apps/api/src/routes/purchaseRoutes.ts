@@ -182,6 +182,19 @@ export function createPurchaseRouter(store: ErpStore, config: AppConfig): Router
       "purchase_register",
       (r) => assertSiteAccess(req.auth!, r.siteId) && (!siteId || siteId === "ALL" || r.siteId === siteId),
     );
+    if (req.query.format === "csv") {
+      const header = "Invoice No,Date,Vendor,Taxable,GST,Grand Total,Posted At\n";
+      const rows = records
+        .map(
+          (r) =>
+            `"${r.invoiceNumber}","${r.invoiceDate}","${r.vendorName}",${r.taxableAmount},${r.totalGst},${r.grandTotal},"${r.postedAt}"`,
+        )
+        .join("\n");
+      res.setHeader("Content-Type", "text/csv");
+      res.setHeader("Content-Disposition", 'attachment; filename="purchase-register.csv"');
+      res.send(header + rows);
+      return;
+    }
     res.json({ records });
   });
 
@@ -236,6 +249,19 @@ export function createPurchaseRouter(store: ErpStore, config: AppConfig): Router
       "accounts_ledger",
       (e) => !siteId || siteId === "ALL" || e.siteId === siteId,
     );
+    if (req.query.format === "csv") {
+      const header = "Voucher No,Account Head,Category,Debit,Credit,Narration,Posted At\n";
+      const rows = entries
+        .map(
+          (l) =>
+            `"${l.voucherNo}","${l.accountHead}","${l.accountCategory}",${l.debit},${l.credit},"${l.narration}","${l.postedAt}"`,
+        )
+        .join("\n");
+      res.setHeader("Content-Type", "text/csv");
+      res.setHeader("Content-Disposition", 'attachment; filename="accounts-ledger.csv"');
+      res.send(header + rows);
+      return;
+    }
     const totalDebit = round2(entries.reduce((a, b) => a + b.debit, 0));
     const totalCredit = round2(entries.reduce((a, b) => a + b.credit, 0));
     res.json({
@@ -246,6 +272,34 @@ export function createPurchaseRouter(store: ErpStore, config: AppConfig): Router
         isBalanced: Math.abs(totalDebit - totalCredit) < 0.01,
       },
     });
+  });
+
+  router.get("/accounts/vendor-summary", requireAuth, requirePermission("accounts:read"), async (req, res) => {
+    const siteId = typeof req.query.siteId === "string" ? req.query.siteId : undefined;
+    const records = await store.findAll<PurchaseRegisterRecord>(
+      "purchase_register",
+      (r) => !siteId || siteId === "ALL" || r.siteId === siteId,
+    );
+    const byVendor = new Map<
+      string,
+      { vendorId: string; vendorName: string; invoiceCount: number; taxable: number; gst: number; totalPayable: number }
+    >();
+    for (const r of records) {
+      const cur = byVendor.get(r.vendorId) ?? {
+        vendorId: r.vendorId,
+        vendorName: r.vendorName,
+        invoiceCount: 0,
+        taxable: 0,
+        gst: 0,
+        totalPayable: 0,
+      };
+      cur.invoiceCount += 1;
+      cur.taxable = round2(cur.taxable + r.taxableAmount);
+      cur.gst = round2(cur.gst + r.totalGst);
+      cur.totalPayable = round2(cur.totalPayable + r.grandTotal);
+      byVendor.set(r.vendorId, cur);
+    }
+    res.json({ vendors: Array.from(byVendor.values()) });
   });
 
   return router;

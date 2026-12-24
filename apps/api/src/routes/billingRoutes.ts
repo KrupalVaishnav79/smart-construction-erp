@@ -91,6 +91,24 @@ export function createBillingRouter(store: ErpStore, config: AppConfig): Router 
     res.status(201).json({ contractor });
   });
 
+  router.patch("/contractors/:id", requireAuth, requirePermission("contractor:write"), async (req, res) => {
+    const parsed = contractorSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid contractor update" });
+      return;
+    }
+    const updated = await store.updateById<Contractor>(
+      "contractors",
+      String(req.params.id),
+      (cur) => ({ ...cur, ...parsed.data }),
+    );
+    if (!updated) {
+      res.status(404).json({ error: "Contractor not found" });
+      return;
+    }
+    res.json({ contractor: updated });
+  });
+
   router.get("/work-orders", requireAuth, requirePermission("contractor:read"), async (req, res) => {
     const siteId = typeof req.query.siteId === "string" ? req.query.siteId : undefined;
     const contractorId =
@@ -118,6 +136,24 @@ export function createBillingRouter(store: ErpStore, config: AppConfig): Router 
     };
     await store.insert("work_orders", workOrder);
     res.status(201).json({ workOrder });
+  });
+
+  router.patch("/work-orders/:id", requireAuth, requirePermission("contractor:write"), async (req, res) => {
+    const parsed = workOrderSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid work order update" });
+      return;
+    }
+    const updated = await store.updateById<ContractorWorkOrder>(
+      "work_orders",
+      String(req.params.id),
+      (cur) => ({ ...cur, ...parsed.data }),
+    );
+    if (!updated) {
+      res.status(404).json({ error: "Work order not found" });
+      return;
+    }
+    res.json({ workOrder: updated });
   });
 
   router.get("/measurements", requireAuth, requirePermission("contractor:read"), async (req, res) => {

@@ -13,6 +13,7 @@ export interface StoredFileRecord extends UploadedFileMeta {
 
 export type CollectionName =
   | "users"
+  | "roles"
   | "sites"
   | "files"
   | "vendors"
@@ -39,6 +40,7 @@ export type CollectionName =
 
 export const ALL_COLLECTIONS: readonly CollectionName[] = [
   "users",
+  "roles",
   "sites",
   "files",
   "vendors",

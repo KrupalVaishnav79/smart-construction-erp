@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, FileUp, Plus, ShieldAlert } from "lucide-react";
 import type { BgEmdRecord, Tender } from "@erp/shared";
 import { apiRequest, formatInr, uploadFileToErp } from "../api";
+import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 
 interface EnrichedTender extends Tender {
   checklistSummary: {
@@ -28,10 +29,25 @@ interface EnrichedBgEmd extends BgEmdRecord {
 export function TenderPage() {
   const [tenders, setTenders] = useState<EnrichedTender[]>([]);
   const [bgEmds, setBgEmds] = useState<EnrichedBgEmd[]>([]);
+  const [customDocByTender, setCustomDocByTender] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Create BG/EMD
+  // Create Tender Modal
+  const [showTenderModal, setShowTenderModal] = useState(false);
+  const [tenderForm, setTenderForm] = useState({
+    tenderNo: "",
+    title: "",
+    authority: "",
+    location: "",
+    estimatedValue: "85000000",
+    submissionDeadline: new Date(Date.now() + 14 * 86400000)
+      .toISOString()
+      .slice(0, 10),
+  });
+
+  // Create BG/EMD Modal
+  const [showBgModal, setShowBgModal] = useState(false);
   const [tenderId, setTenderId] = useState("");
   const [instrumentType, setInstrumentType] = useState<"BG" | "EMD">("BG");
   const [instrumentNumber, setInstrumentNumber] = useState("");
@@ -59,6 +75,51 @@ export function TenderPage() {
     loadAll();
   }, []);
 
+  async function handleCreateTender(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    try {
+      const res = await apiRequest<{ tender: EnrichedTender }>("/api/tenders", {
+        method: "POST",
+        body: JSON.stringify({
+          ...tenderForm,
+          estimatedValue: Number(tenderForm.estimatedValue),
+        }),
+      });
+      setShowTenderModal(false);
+      setTenderForm({
+        tenderNo: "",
+        title: "",
+        authority: "",
+        location: "",
+        estimatedValue: "85000000",
+        submissionDeadline: new Date(Date.now() + 14 * 86400000)
+          .toISOString()
+          .slice(0, 10),
+      });
+      setMsg(`Created tender ${res.tender.tenderNo} with default document checklist.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to create tender");
+    }
+  }
+
+  async function handleAddCustomDoc(tId: string) {
+    const docName = customDocByTender[tId]?.trim();
+    if (!docName) return;
+    try {
+      await apiRequest(`/api/tenders/${tId}/checklist`, {
+        method: "POST",
+        body: JSON.stringify({ documentName: docName, required: true }),
+      });
+      setCustomDocByTender((prev) => ({ ...prev, [tId]: "" }));
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to add document");
+    }
+  }
+
   async function handleChecklistUpload(
     tId: string,
     itemId: string,
@@ -83,6 +144,14 @@ export function TenderPage() {
     }
   }
 
+  async function handleStatusChange(tId: string, status: Tender["status"]) {
+    await apiRequest(`/api/tenders/${tId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+    await loadAll();
+  }
+
   async function handleAddBgEmd(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
@@ -101,7 +170,8 @@ export function TenderPage() {
         }),
       });
       setInstrumentNumber("");
-      setMsg("BG/EMD instrument added with automated expiry tracking.");
+      setShowBgModal(false);
+      setMsg("BG/EMD instrument added with automated expiry reminders.");
       await loadAll();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Failed to add BG/EMD");
@@ -115,35 +185,47 @@ export function TenderPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">
-          4. Tender Management, Checklists & BG/EMD Expiry Alerts
-        </h2>
-        <p className="text-sm text-slate-500">
-          Predefined document checklist verification, instant missing-document identification, and internal reminders for upcoming BG/EMD expiry dates.
-        </p>
-      </div>
+      <PageHeader
+        title="4. Tender Management, Checklists & BG/EMD Expiry Alerts"
+        subtitle="Predefined & custom document checklist verification, missing document detection, and automated BG/EMD expiry reminders."
+        actions={
+          <>
+            <button
+              onClick={() => setShowBgModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800"
+            >
+              <Plus className="h-4 w-4" /> Add BG / EMD
+            </button>
+            <button
+              onClick={() => setShowTenderModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" /> New Tender
+            </button>
+          </>
+        }
+      />
 
       {msg && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-800">
           {msg}
         </div>
       )}
       {err && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-medium text-red-700">
           {err}
         </div>
       )}
 
-      {/* Tender Cards with Checklist & Missing Documents */}
+      {/* Tender Cards */}
       {tenders.map((t) => (
         <div
           key={t.id}
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
         >
           <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
             <div>
-              <div className="text-xs font-mono font-semibold text-amber-700">
+              <div className="text-xs font-mono font-bold text-amber-700">
                 {t.tenderNo} · {t.authority}
               </div>
               <h3 className="text-lg font-bold text-slate-900">{t.title}</h3>
@@ -152,7 +234,19 @@ export function TenderPage() {
                 <strong>{t.submissionDeadline}</strong>
               </div>
             </div>
-            <div className="text-right">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={t.status}
+                onChange={(e) =>
+                  handleStatusChange(t.id, e.target.value as Tender["status"])
+                }
+                className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold"
+              >
+                <option value="PREPARATION">PREPARATION</option>
+                <option value="SUBMITTED">SUBMITTED</option>
+                <option value="WON">WON</option>
+                <option value="LOST">LOST</option>
+              </select>
               <span
                 className={`rounded-full px-3 py-1 text-xs font-bold ${
                   t.checklistSummary.isReady
@@ -162,14 +256,14 @@ export function TenderPage() {
               >
                 {t.checklistSummary.isReady
                   ? "100% READY TO SUBMIT"
-                  : `${t.checklistSummary.completionPct}% · ${t.checklistSummary.missingItems.length} DOC(S) MISSING`}
+                  : `${t.checklistSummary.completionPct}% · ${t.checklistSummary.missingItems.length} MISSING`}
               </span>
             </div>
           </div>
 
           {!t.checklistSummary.isReady && (
-            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-              <div className="flex items-center gap-1.5 font-semibold">
+            <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+              <div className="flex items-center gap-1.5 font-bold">
                 <AlertCircle className="h-4 w-4" /> Missing / Unverified Documents:
               </div>
               <ul className="mt-1 list-disc pl-5">
@@ -192,7 +286,11 @@ export function TenderPage() {
                   ) : (
                     <ShieldAlert className="h-4 w-4 text-red-500" />
                   )}
-                  <span className={c.verified ? "text-slate-800" : "font-medium text-red-700"}>
+                  <span
+                    className={
+                      c.verified ? "text-slate-800" : "font-semibold text-red-700"
+                    }
+                  >
                     {c.documentName}
                   </span>
                   {c.uploadedFileName && (
@@ -201,7 +299,7 @@ export function TenderPage() {
                     </span>
                   )}
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">
                   <FileUp className="h-3.5 w-3.5" />
                   {c.uploadedFileId ? "Replace & Verify" : "Upload & Verify"}
                   <input
@@ -216,117 +314,72 @@ export function TenderPage() {
               </div>
             ))}
           </div>
+
+          {/* Add Custom Checklist Requirement */}
+          <div className="mt-3 flex gap-2 border-t pt-3">
+            <input
+              placeholder="Add custom checklist document (e.g. Machinery Ownership Affidavit)..."
+              value={customDocByTender[t.id] ?? ""}
+              onChange={(e) =>
+                setCustomDocByTender((prev) => ({ ...prev, [t.id]: e.target.value }))
+              }
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => handleAddCustomDoc(t.id)}
+              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Add Document
+            </button>
+          </div>
         </div>
       ))}
 
-      {/* BG / EMD Register + Form */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-3 font-semibold text-slate-900">
+      {/* BG / EMD Register */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <h3 className="mb-3 text-sm font-bold text-slate-900">
           BG / EMD Register & Automated Expiry Tracking
         </h3>
-        <form onSubmit={handleAddBgEmd} className="mb-4 grid gap-2.5 md:grid-cols-6">
-          <select
-            value={tenderId}
-            onChange={(e) => setTenderId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-          >
-            {tenders.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.tenderNo}
-              </option>
-            ))}
-          </select>
-          <select
-            value={instrumentType}
-            onChange={(e) => setInstrumentType(e.target.value as "BG" | "EMD")}
-            className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-          >
-            <option value="BG">Bank Guarantee (BG)</option>
-            <option value="EMD">EMD</option>
-          </select>
-          <input
-            placeholder="Instrument No"
-            value={instrumentNumber}
-            onChange={(e) => setInstrumentNumber(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-          <input
-            placeholder="Bank Name"
-            value={bankName}
-            onChange={(e) => setBankName(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-          <input
-            type="number"
-            placeholder="Amount (₹)"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-          <div className="flex gap-1">
-            <input
-              type="date"
-              value={expiryDate}
-              onChange={(e) => setExpiryDate(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2 py-2 text-xs"
-              required
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
-        </form>
-
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
-                <th className="px-3 py-2">Type</th>
-                <th className="px-3 py-2">Number & Tender</th>
-                <th className="px-3 py-2">Bank</th>
-                <th className="px-3 py-2 text-right">Amount</th>
-                <th className="px-3 py-2">Expiry Date</th>
-                <th className="px-3 py-2">Alert</th>
-                <th className="px-3 py-2">Action</th>
+                <th className="px-3 py-2.5">Type</th>
+                <th className="px-3 py-2.5">Number & Tender</th>
+                <th className="px-3 py-2.5">Bank</th>
+                <th className="px-3 py-2.5 text-right">Amount</th>
+                <th className="px-3 py-2.5">Expiry Date</th>
+                <th className="px-3 py-2.5">Alert</th>
+                <th className="px-3 py-2.5">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {bgEmds.map((r) => (
                 <tr key={r.id}>
-                  <td className="px-3 py-2 font-semibold">{r.instrumentType}</td>
-                  <td className="px-3 py-2">
-                    <div className="font-mono text-xs font-semibold">{r.instrumentNumber}</div>
+                  <td className="px-3 py-2.5 font-bold">{r.instrumentType}</td>
+                  <td className="px-3 py-2.5">
+                    <div className="font-mono text-xs font-bold">
+                      {r.instrumentNumber}
+                    </div>
                     <div className="text-xs text-slate-500">{r.tenderNo}</div>
                   </td>
-                  <td className="px-3 py-2">{r.bankName}</td>
-                  <td className="px-3 py-2 text-right font-semibold">{formatInr(r.amount)}</td>
-                  <td className="px-3 py-2">{r.expiryDate}</td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                        r.expiryInfo.expiryAlertLevel === "EXPIRED" ||
-                        r.expiryInfo.expiryAlertLevel === "CRITICAL_7D"
-                          ? "bg-red-100 text-red-800"
-                          : r.expiryInfo.expiryAlertLevel === "WARNING_15D" ||
-                              r.expiryInfo.expiryAlertLevel === "UPCOMING_30D"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-emerald-100 text-emerald-800"
-                      }`}
-                    >
-                      {r.expiryInfo.expiryAlertLevel} ({r.expiryInfo.daysRemaining}d)
-                    </span>
+                  <td className="px-3 py-2.5">{r.bankName}</td>
+                  <td className="px-3 py-2.5 text-right font-bold">
+                    {formatInr(r.amount)}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2.5">{r.expiryDate}</td>
+                  <td className="px-3 py-2.5">
+                    <StatusBadge
+                      status={r.expiryInfo.expiryAlertLevel}
+                      label={`${r.expiryInfo.expiryAlertLevel} (${r.expiryInfo.daysRemaining}d)`}
+                    />
+                  </td>
+                  <td className="px-3 py-2.5">
                     {r.status === "ACTIVE" && (
                       <button
                         onClick={() => handleReleaseBg(r.id)}
-                        className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold hover:bg-slate-50"
                       >
                         Mark Released
                       </button>
@@ -338,6 +391,170 @@ export function TenderPage() {
           </table>
         </div>
       </div>
+
+      {/* Create Tender Modal */}
+      <Modal
+        open={showTenderModal}
+        onClose={() => setShowTenderModal(false)}
+        title="Create New Tender Bid"
+      >
+        <form onSubmit={handleCreateTender} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              placeholder="Tender No (e.g. NHAI-GUJ-2026-88)"
+              value={tenderForm.tenderNo}
+              onChange={(e) =>
+                setTenderForm({ ...tenderForm, tenderNo: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Authority / Department"
+              value={tenderForm.authority}
+              onChange={(e) =>
+                setTenderForm({ ...tenderForm, authority: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Project / Tender Title"
+              value={tenderForm.title}
+              onChange={(e) =>
+                setTenderForm({ ...tenderForm, title: e.target.value })
+              }
+              className="col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Location"
+              value={tenderForm.location}
+              onChange={(e) =>
+                setTenderForm({ ...tenderForm, location: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Estimated Value (₹)"
+              value={tenderForm.estimatedValue}
+              onChange={(e) =>
+                setTenderForm({ ...tenderForm, estimatedValue: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <div className="col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Submission Deadline
+              </label>
+              <input
+                type="date"
+                value={tenderForm.submissionDeadline}
+                onChange={(e) =>
+                  setTenderForm({ ...tenderForm, submissionDeadline: e.target.value })
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowTenderModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Create Tender
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add BG/EMD Modal */}
+      <Modal
+        open={showBgModal}
+        onClose={() => setShowBgModal(false)}
+        title="Add BG / EMD Instrument"
+      >
+        <form onSubmit={handleAddBgEmd} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={tenderId}
+              onChange={(e) => setTenderId(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              {tenders.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.tenderNo}
+                </option>
+              ))}
+            </select>
+            <select
+              value={instrumentType}
+              onChange={(e) =>
+                setInstrumentType(e.target.value as "BG" | "EMD")
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="BG">Bank Guarantee (BG)</option>
+              <option value="EMD">EMD</option>
+            </select>
+            <input
+              placeholder="Instrument No"
+              value={instrumentNumber}
+              onChange={(e) => setInstrumentNumber(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Bank Name"
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Amount (₹)"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="date"
+              value={expiryDate}
+              onChange={(e) => setExpiryDate(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowBgModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Save BG / EMD
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

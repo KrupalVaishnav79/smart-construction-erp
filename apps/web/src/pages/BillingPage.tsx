@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { Calculator, FileText, Plus, Printer } from "lucide-react";
-import type {
-  Contractor,
-  ContractorBill,
-  ContractorWorkOrder,
-  Site,
-  SiteMeasurement,
+import { Calculator, FileText, Plus, Printer, Users } from "lucide-react";
+import {
+  calculateContractorBill,
+  calculateMeasurementQty,
+  type Contractor,
+  type ContractorBill,
+  type ContractorWorkOrder,
+  type Site,
+  type SiteMeasurement,
 } from "@erp/shared";
 import { apiRequest, formatInr } from "../api";
+import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 
 export function BillingPage({
   siteId,
@@ -16,6 +19,9 @@ export function BillingPage({
   siteId: string;
   sites: Site[];
 }) {
+  const [subTab, setSubTab] = useState<"measurements" | "bills" | "masters">(
+    "measurements",
+  );
   const [contractors, setContractors] = useState<Contractor[]>([]);
   const [workOrders, setWorkOrders] = useState<ContractorWorkOrder[]>([]);
   const [measurements, setMeasurements] = useState<SiteMeasurement[]>([]);
@@ -25,14 +31,43 @@ export function BillingPage({
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
+  // Modals
+  const [showMeasModal, setShowMeasModal] = useState(false);
+  const [showContractorModal, setShowContractorModal] = useState(false);
+  const [showWoModal, setShowWoModal] = useState(false);
+
   // Measurement form
-  const [mSiteId, setMSiteId] = useState(siteId !== "ALL" ? siteId : sites[0]?.id ?? "");
   const [mWorkOrderId, setMWorkOrderId] = useState("");
   const [locationDesc, setLocationDesc] = useState("");
   const [length, setLength] = useState("");
   const [breadth, setBreadth] = useState("");
   const [height, setHeight] = useState("1");
   const [otherDeductions, setOtherDeductions] = useState("0");
+
+  // Contractor form
+  const [cForm, setCForm] = useState({
+    name: "",
+    trade: "RCC & Masonry",
+    phone: "+91 ",
+    pan: "",
+    gstin: "",
+    defaultRetentionPct: "5",
+    defaultTdsPct: "2",
+    mobilizationAdvanceBalance: "50000",
+  });
+
+  // Work Order form
+  const [woForm, setWoForm] = useState({
+    siteId: siteId !== "ALL" ? siteId : sites[0]?.id ?? "",
+    contractorId: "",
+    itemCode: "BOQ-PLAST-01",
+    description: "External Double-Coat Sand Faced Plaster",
+    unit: "Sq.m",
+    approvedRate: "320",
+    retentionPct: "5",
+    tdsPct: "2",
+    advanceRecoveryPct: "10",
+  });
 
   async function loadAll() {
     setErr("");
@@ -48,6 +83,9 @@ export function BillingPage({
         apiRequest<{ bills: ContractorBill[] }>(`/api/bills?siteId=${siteId}`),
       ]);
       setContractors(cRes.contractors);
+      if (!woForm.contractorId && cRes.contractors[0]) {
+        setWoForm((prev) => ({ ...prev, contractorId: cRes.contractors[0].id }));
+      }
       setWorkOrders(wRes.workOrders);
       if (!mWorkOrderId && wRes.workOrders[0]) setMWorkOrderId(wRes.workOrders[0].id);
       setMeasurements(mRes.measurements);
@@ -58,10 +96,49 @@ export function BillingPage({
   }
 
   useEffect(() => {
-    if (siteId !== "ALL") setMSiteId(siteId);
-    else if (!mSiteId && sites[0]) setMSiteId(sites[0].id);
+    if (siteId !== "ALL") setWoForm((p) => ({ ...p, siteId }));
+    else if (!woForm.siteId && sites[0]) setWoForm((p) => ({ ...p, siteId: sites[0].id }));
     loadAll();
   }, [siteId, sites.length]);
+
+  const previewMeasQty = calculateMeasurementQty({
+    length: Number(length || 0),
+    breadth: Number(breadth || 0),
+    height: Number(height || 1),
+  });
+
+  const pickedMeasurements = measurements.filter((m) =>
+    selectedMeasIds.includes(m.id),
+  );
+  const previewBill = (() => {
+    if (pickedMeasurements.length === 0) return null;
+    const ctr = contractors.find(
+      (c) => c.id === pickedMeasurements[0].contractorId,
+    );
+    const lines = pickedMeasurements.map((m) => {
+      const wo = workOrders.find((w) => w.id === m.workOrderId);
+      return {
+        measurementId: m.id,
+        workOrderId: m.workOrderId,
+        itemCode: wo?.itemCode ?? "BOQ",
+        description: wo?.description ?? m.locationDesc,
+        unit: m.unit,
+        quantity: m.computedQty,
+        approvedRate: wo?.approvedRate ?? 0,
+      };
+    });
+    const firstWo = workOrders.find(
+      (w) => w.id === pickedMeasurements[0].workOrderId,
+    );
+    return calculateContractorBill({
+      lines,
+      advanceBalance: ctr?.mobilizationAdvanceBalance ?? 0,
+      advanceRecoveryPct: firstWo?.advanceRecoveryPct ?? 10,
+      retentionPct: firstWo?.retentionPct ?? ctr?.defaultRetentionPct ?? 5,
+      tdsPct: firstWo?.tdsPct ?? ctr?.defaultTdsPct ?? 2,
+      otherDeductions: Number(otherDeductions || 0),
+    });
+  })();
 
   async function handleSubmitMeasurement(e: React.FormEvent) {
     e.preventDefault();
@@ -92,8 +169,9 @@ export function BillingPage({
       setLocationDesc("");
       setLength("");
       setBreadth("");
+      setShowMeasModal(false);
       setMsg(
-        `Measurement saved: ${res.measurement.computedQty} ${res.measurement.unit}. Select it below to auto-generate bill.`,
+        `Measurement saved (${res.measurement.computedQty} ${res.measurement.unit}). Select it below to auto-generate bill.`,
       );
       await loadAll();
     } catch (error: unknown) {
@@ -110,12 +188,8 @@ export function BillingPage({
   async function handleGenerateBill() {
     setErr("");
     setMsg("");
-    const picked = measurements.filter((m) => selectedMeasIds.includes(m.id));
-    if (picked.length === 0) {
-      setErr("Select at least one SUBMITTED measurement to generate bill");
-      return;
-    }
-    const first = picked[0];
+    if (pickedMeasurements.length === 0) return;
+    const first = pickedMeasurements[0];
     try {
       const today = new Date().toISOString().slice(0, 10);
       const res = await apiRequest<{ bill: ContractorBill }>("/api/bills/generate", {
@@ -130,6 +204,7 @@ export function BillingPage({
         }),
       });
       setSelectedMeasIds([]);
+      setSubTab("bills");
       setMsg(
         `Generated ${res.bill.billNumber}: Gross ${formatInr(res.bill.grossAmount)} -> Net Payable ${formatInr(res.bill.netPayable)}!`,
       );
@@ -148,246 +223,251 @@ export function BillingPage({
     }
   }
 
-  const unbilledMeasurements = measurements.filter((m) => m.status === "SUBMITTED");
+  async function handleCreateContractor(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    try {
+      const res = await apiRequest<{ contractor: Contractor }>("/api/contractors", {
+        method: "POST",
+        body: JSON.stringify({
+          name: cForm.name,
+          trade: cForm.trade,
+          phone: cForm.phone,
+          pan: cForm.pan.toUpperCase(),
+          gstin: cForm.gstin.toUpperCase() || undefined,
+          defaultRetentionPct: Number(cForm.defaultRetentionPct),
+          defaultTdsPct: Number(cForm.defaultTdsPct),
+          mobilizationAdvanceBalance: Number(cForm.mobilizationAdvanceBalance),
+        }),
+      });
+      setShowContractorModal(false);
+      setMsg(`Added contractor '${res.contractor.name}'.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to create contractor");
+    }
+  }
+
+  async function handleCreateWorkOrder(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    try {
+      const res = await apiRequest<{ workOrder: ContractorWorkOrder }>(
+        "/api/work-orders",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...woForm,
+            approvedRate: Number(woForm.approvedRate),
+            retentionPct: Number(woForm.retentionPct),
+            tdsPct: Number(woForm.tdsPct),
+            advanceRecoveryPct: Number(woForm.advanceRecoveryPct),
+          }),
+        },
+      );
+      setShowWoModal(false);
+      setMsg(`Created BOQ Work Order ${res.workOrder.itemCode}.`);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to create work order");
+    }
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">
-          2. Contractor Billing & Automated Measurement Book
-        </h2>
-        <p className="text-sm text-slate-500">
-          Site Engineer records measurements &rarr; Software automatically fetches approved BOQ rates, calculates Qty × Rate, Advance Recovery, Security Deposit & TDS.
-        </p>
-      </div>
+      <PageHeader
+        title="2. Contractor Billing, Measurement Book & Work Orders"
+        subtitle="Site Engineers enter L×B×H measurements -> Software auto-fetches approved BOQ rates, calculates deductions, and generates RA Bills."
+        actions={
+          <button
+            onClick={() => setShowMeasModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+          >
+            <Plus className="h-4 w-4" /> Record Site Measurement
+          </button>
+        }
+      />
 
       {msg && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-800">
           {msg}
         </div>
       )}
       {err && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-medium text-red-700">
           {err}
         </div>
       )}
 
-      {/* Enter Site Measurement */}
-      <form
-        onSubmit={handleSubmitMeasurement}
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <h3 className="mb-3 font-semibold text-slate-900">
-          Record Site Measurement (L × B × H)
-        </h3>
-        <div className="grid gap-3 md:grid-cols-6">
-          <div className="md:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-slate-600">
-              Approved BOQ Work Order
-            </label>
-            <select
-              value={mWorkOrderId}
-              onChange={(e) => setMWorkOrderId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            >
-              {workOrders.map((wo) => (
-                <option key={wo.id} value={wo.id}>
-                  {wo.itemCode} - {wo.description} (@ {formatInr(wo.approvedRate)}/{wo.unit})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="md:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-slate-600">
-              Work Location / Floor
-            </label>
-            <input
-              value={locationDesc}
-              onChange={(e) => setLocationDesc(e.target.value)}
-              placeholder="e.g. 6th Floor Wing B Slab"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">
-              Length × Breadth
-            </label>
-            <div className="flex gap-1">
-              <input
-                type="number"
-                step="0.01"
-                placeholder="L"
-                value={length}
-                onChange={(e) => setLength(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
-                required
-              />
-              <input
-                type="number"
-                step="0.01"
-                placeholder="B"
-                value={breadth}
-                onChange={(e) => setBreadth(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
-                required
-              />
-            </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Height / Depth</label>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                step="0.01"
-                value={height}
-                onChange={(e) => setHeight(e.target.value)}
-                className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add MB
-              </button>
-            </div>
-          </div>
-        </div>
-      </form>
-
-      {/* Unbilled Measurements -> Auto Generate Bill */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-semibold text-slate-900">
-              Pending Site Measurements Ready for Billing ({unbilledMeasurements.length})
-            </h3>
-            <p className="text-xs text-slate-500">
-              Select measurements to automatically pull approved BOQ rates & calculate deductions
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-slate-600">Other Ded. (₹):</label>
-            <input
-              type="number"
-              value={otherDeductions}
-              onChange={(e) => setOtherDeductions(e.target.value)}
-              className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
-            />
-            <button
-              onClick={handleGenerateBill}
-              disabled={selectedMeasIds.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-40"
-            >
-              <Calculator className="h-4 w-4" /> Auto-Generate Contractor Bill
-            </button>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Select</th>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Location</th>
-                <th className="px-3 py-2">Dimensions</th>
-                <th className="px-3 py-2 text-right">Computed Qty</th>
-                <th className="px-3 py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {measurements.map((m) => (
-                <tr key={m.id}>
-                  <td className="px-3 py-2">
-                    <input
-                      type="checkbox"
-                      disabled={m.status === "BILLED"}
-                      checked={selectedMeasIds.includes(m.id)}
-                      onChange={() => toggleMeas(m.id)}
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-xs">{m.measurementDate}</td>
-                  <td className="px-3 py-2 font-medium">{m.locationDesc}</td>
-                  <td className="px-3 py-2 text-xs text-slate-600">
-                    {m.length ? `${m.length} × ${m.breadth} × ${m.height ?? 1}` : "Direct"}
-                  </td>
-                  <td className="px-3 py-2 text-right font-semibold">
-                    {m.computedQty} {m.unit}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        m.status === "BILLED"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-blue-100 text-blue-800"
-                      }`}
-                    >
-                      {m.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <div className="flex flex-wrap gap-2">
+        {[
+          ["measurements", `Site Measurements & Bill Builder (${measurements.length})`],
+          ["bills", `Contractor RA Bills (${bills.length})`],
+          ["masters", `Contractors & Approved BOQ Rates (${workOrders.length})`],
+        ].map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => setSubTab(k as typeof subTab)}
+            className={`rounded-xl px-3.5 py-2 text-xs font-bold ${
+              subTab === k
+                ? "bg-slate-950 text-white"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* Generated Contractor Bills */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-3 font-semibold text-slate-900">
-          Generated Contractor RA Bills
-        </h3>
-        <div className="overflow-x-auto">
+      {subTab === "measurements" && (
+        <div className="space-y-4">
+          {previewBill && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold uppercase text-amber-800">
+                    Auto-Calculated RA Bill Preview ({selectedMeasIds.length} measurements)
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-4 text-xs text-slate-800">
+                    <span>
+                      Gross: <strong>{formatInr(previewBill.grossAmount)}</strong>
+                    </span>
+                    <span>
+                      Adv. Recovery:{" "}
+                      <strong className="text-red-700">
+                        -{formatInr(previewBill.advanceDeduction)}
+                      </strong>
+                    </span>
+                    <span>
+                      Security Dep:{" "}
+                      <strong className="text-red-700">
+                        -{formatInr(previewBill.securityDeposit)}
+                      </strong>
+                    </span>
+                    <span>
+                      TDS:{" "}
+                      <strong className="text-red-700">
+                        -{formatInr(previewBill.tdsDeduction)}
+                      </strong>
+                    </span>
+                    <span className="text-sm font-extrabold text-emerald-800">
+                      Net Payable: {formatInr(previewBill.netPayable)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    placeholder="Other Ded."
+                    value={otherDeductions}
+                    onChange={(e) => setOtherDeductions(e.target.value)}
+                    className="w-24 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    onClick={handleGenerateBill}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                  >
+                    <Calculator className="h-4 w-4" /> Generate RA Bill
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Bill</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Location & Work</th>
+                  <th className="px-4 py-3">Dimensions</th>
+                  <th className="px-4 py-3 text-right">Computed Qty</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {measurements.map((m) => (
+                  <tr key={m.id}>
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        disabled={m.status === "BILLED"}
+                        checked={selectedMeasIds.includes(m.id)}
+                        onChange={() => toggleMeas(m.id)}
+                      />
+                    </td>
+                    <td className="px-4 py-3 text-xs">{m.measurementDate}</td>
+                    <td className="px-4 py-3 font-medium">{m.locationDesc}</td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {m.length
+                        ? `${m.length} × ${m.breadth} × ${m.height ?? 1}`
+                        : "Direct"}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold">
+                      {m.computedQty} {m.unit}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={m.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subTab === "bills" && (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
-                <th className="px-3 py-2">Bill No</th>
-                <th className="px-3 py-2">Contractor</th>
-                <th className="px-3 py-2 text-right">Gross (₹)</th>
-                <th className="px-3 py-2 text-right">Advance Rec.</th>
-                <th className="px-3 py-2 text-right">Security Dep.</th>
-                <th className="px-3 py-2 text-right">TDS</th>
-                <th className="px-3 py-2 text-right">Net Payable</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2">Actions</th>
+                <th className="px-4 py-3">Bill No</th>
+                <th className="px-4 py-3">Contractor</th>
+                <th className="px-4 py-3 text-right">Gross (₹)</th>
+                <th className="px-4 py-3 text-right">Advance</th>
+                <th className="px-4 py-3 text-right">Retention</th>
+                <th className="px-4 py-3 text-right">TDS</th>
+                <th className="px-4 py-3 text-right">Net Payable</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {bills.map((b) => (
                 <tr key={b.id}>
-                  <td className="px-3 py-2 font-mono font-semibold">{b.billNumber}</td>
-                  <td className="px-3 py-2">{b.contractorName}</td>
-                  <td className="px-3 py-2 text-right">{formatInr(b.grossAmount)}</td>
-                  <td className="px-3 py-2 text-right text-red-600">
+                  <td className="px-4 py-3 font-mono font-bold">{b.billNumber}</td>
+                  <td className="px-4 py-3 font-medium">{b.contractorName}</td>
+                  <td className="px-4 py-3 text-right">{formatInr(b.grossAmount)}</td>
+                  <td className="px-4 py-3 text-right text-red-600">
                     -{formatInr(b.advanceDeduction)}
                   </td>
-                  <td className="px-3 py-2 text-right text-red-600">
+                  <td className="px-4 py-3 text-right text-red-600">
                     -{formatInr(b.securityDeposit)}
                   </td>
-                  <td className="px-3 py-2 text-right text-red-600">
+                  <td className="px-4 py-3 text-right text-red-600">
                     -{formatInr(b.tdsDeduction)}
                   </td>
-                  <td className="px-3 py-2 text-right font-bold text-emerald-700">
+                  <td className="px-4 py-3 text-right font-extrabold text-emerald-700">
                     {formatInr(b.netPayable)}
                   </td>
-                  <td className="px-3 py-2">
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold">
-                      {b.status}
-                    </span>
+                  <td className="px-4 py-3">
+                    <StatusBadge status={b.status} />
                   </td>
-                  <td className="px-3 py-2 space-x-1.5">
+                  <td className="px-4 py-3 space-x-1.5">
                     <button
                       onClick={() => setPrintBill(b)}
-                      className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold hover:bg-slate-50"
                     >
-                      <FileText className="h-3 w-3" /> Bill View
+                      <FileText className="h-3 w-3" /> Print Cert
                     </button>
                     {b.status === "GENERATED" && (
                       <button
                         onClick={() => handleBillStatus(b.id, "approve")}
-                        className="rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white"
+                        className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white"
                       >
                         Approve
                       </button>
@@ -395,7 +475,7 @@ export function BillingPage({
                     {b.status === "APPROVED" && (
                       <button
                         onClick={() => handleBillStatus(b.id, "pay")}
-                        className="rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white"
+                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white"
                       >
                         Mark Paid
                       </button>
@@ -406,83 +486,388 @@ export function BillingPage({
             </tbody>
           </table>
         </div>
-      </div>
+      )}
 
-      {/* Contractors Summary */}
-      <div className="grid gap-3 md:grid-cols-2">
-        {contractors.map((c) => (
-          <div key={c.id} className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-            <div className="font-semibold text-slate-900">{c.name}</div>
-            <div className="text-xs text-slate-500">
-              Trade: {c.trade} · PAN: {c.pan} · Phone: {c.phone}
+      {subTab === "masters" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              onClick={() => setShowContractorModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800"
+            >
+              <Users className="h-4 w-4" /> Add Contractor
+            </button>
+            <button
+              onClick={() => setShowWoModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white"
+            >
+              <Plus className="h-4 w-4" /> Add BOQ Rate Work Order
+            </button>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {contractors.map((c) => (
+              <div
+                key={c.id}
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-sm"
+              >
+                <div className="font-bold text-slate-900">{c.name}</div>
+                <div className="text-xs text-slate-500">
+                  {c.trade} · PAN: {c.pan} · {c.phone}
+                </div>
+                <div className="mt-2 text-xs text-slate-700">
+                  Mobilization Advance Balance:{" "}
+                  <strong className="text-amber-700">
+                    {formatInr(c.mobilizationAdvanceBalance)}
+                  </strong>{" "}
+                  · Retention {c.defaultRetentionPct}% · TDS {c.defaultTdsPct}%
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">BOQ Code</th>
+                  <th className="px-4 py-3">Work Description</th>
+                  <th className="px-4 py-3 text-right">Approved Rate</th>
+                  <th className="px-4 py-3 text-right">Ret / TDS / Adv</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {workOrders.map((wo) => (
+                  <tr key={wo.id}>
+                    <td className="px-4 py-3 font-mono text-xs font-bold">
+                      {wo.itemCode}
+                    </td>
+                    <td className="px-4 py-3">{wo.description}</td>
+                    <td className="px-4 py-3 text-right font-bold">
+                      {formatInr(wo.approvedRate)} / {wo.unit}
+                    </td>
+                    <td className="px-4 py-3 text-right text-xs text-slate-600">
+                      {wo.retentionPct}% / {wo.tdsPct}% / {wo.advanceRecoveryPct}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Record Measurement Modal */}
+      <Modal
+        open={showMeasModal}
+        onClose={() => setShowMeasModal(false)}
+        title="Record Site Measurement (MB Entry)"
+        subtitle="Enter dimensions — quantity multiplies automatically; approved BOQ rates stay protected at Head Office."
+      >
+        <form onSubmit={handleSubmitMeasurement} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Approved Work Order
+            </label>
+            <select
+              value={mWorkOrderId}
+              onChange={(e) => setMWorkOrderId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            >
+              {workOrders.map((wo) => (
+                <option key={wo.id} value={wo.id}>
+                  {wo.itemCode} — {wo.description} (@ {formatInr(wo.approvedRate)}/{wo.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Work Area / Floor
+            </label>
+            <input
+              value={locationDesc}
+              onChange={(e) => setLocationDesc(e.target.value)}
+              placeholder="e.g. 6th Floor Wing B Slab"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Length
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                value={length}
+                onChange={(e) => setLength(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
             </div>
-            <div className="mt-2 text-xs text-slate-700">
-              Outstanding Mobilization Advance:{" "}
-              <strong className="text-amber-700">
-                {formatInr(c.mobilizationAdvanceBalance)}
-              </strong>{" "}
-              · Retention: {c.defaultRetentionPct}% · TDS: {c.defaultTdsPct}%
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Breadth
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                value={breadth}
+                onChange={(e) => setBreadth(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Height / Depth
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                value={height}
+                onChange={(e) => setHeight(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
             </div>
           </div>
-        ))}
-      </div>
+          <div className="rounded-lg bg-slate-100 p-3 text-xs font-semibold text-slate-800">
+            Computed Quantity Preview: <strong>{previewMeasQty}</strong>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowMeasModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Submit Measurement
+            </button>
+          </div>
+        </form>
+      </Modal>
 
-      {/* Printable RA Bill Modal */}
+      {/* Add Contractor Modal */}
+      <Modal
+        open={showContractorModal}
+        onClose={() => setShowContractorModal(false)}
+        title="Add Subcontractor"
+      >
+        <form onSubmit={handleCreateContractor} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              placeholder="Contractor Name"
+              value={cForm.name}
+              onChange={(e) => setCForm({ ...cForm, name: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Trade (RCC / Masonry / MEP)"
+              value={cForm.trade}
+              onChange={(e) => setCForm({ ...cForm, trade: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Phone"
+              value={cForm.phone}
+              onChange={(e) => setCForm({ ...cForm, phone: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="PAN Number"
+              value={cForm.pan}
+              onChange={(e) => setCForm({ ...cForm, pan: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Retention %"
+              value={cForm.defaultRetentionPct}
+              onChange={(e) =>
+                setCForm({ ...cForm, defaultRetentionPct: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="number"
+              placeholder="Advance Balance (₹)"
+              value={cForm.mobilizationAdvanceBalance}
+              onChange={(e) =>
+                setCForm({ ...cForm, mobilizationAdvanceBalance: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowContractorModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Save Contractor
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add Work Order Modal */}
+      <Modal
+        open={showWoModal}
+        onClose={() => setShowWoModal(false)}
+        title="Add Contractor Work Order (Approved BOQ Rate)"
+      >
+        <form onSubmit={handleCreateWorkOrder} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={woForm.siteId}
+              onChange={(e) => setWoForm({ ...woForm, siteId: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={woForm.contractorId}
+              onChange={(e) =>
+                setWoForm({ ...woForm, contractorId: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              {contractors.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <input
+              placeholder="BOQ Item Code"
+              value={woForm.itemCode}
+              onChange={(e) => setWoForm({ ...woForm, itemCode: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+              required
+            />
+            <input
+              placeholder="Unit (Sq.ft / Sq.m / Cum)"
+              value={woForm.unit}
+              onChange={(e) => setWoForm({ ...woForm, unit: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              placeholder="Work Description"
+              value={woForm.description}
+              onChange={(e) =>
+                setWoForm({ ...woForm, description: e.target.value })
+              }
+              className="col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Approved BOQ Rate (₹)"
+              value={woForm.approvedRate}
+              onChange={(e) =>
+                setWoForm({ ...woForm, approvedRate: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="number"
+              placeholder="Advance Recovery %"
+              value={woForm.advanceRecoveryPct}
+              onChange={(e) =>
+                setWoForm({ ...woForm, advanceRecoveryPct: e.target.value })
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowWoModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Create Work Order
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Printable RA Bill Certificate Modal */}
       {printBill && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between border-b pb-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  CONTRACTOR RUNNING ACCOUNT BILL — {printBill.billNumber}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Contractor: {printBill.contractorName} · Period: {printBill.periodStart} to{" "}
-                  {printBill.periodEnd}
-                </p>
-              </div>
-              <div className="no-print flex gap-2">
-                <button
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                >
-                  <Printer className="h-3.5 w-3.5" /> Print / Save PDF
-                </button>
-                <button
-                  onClick={() => setPrintBill(null)}
-                  className="rounded border px-3 py-1.5 text-xs"
-                >
-                  Close
-                </button>
-              </div>
+        <Modal
+          open={Boolean(printBill)}
+          onClose={() => setPrintBill(null)}
+          title={`CONTRACTOR RA BILL — ${printBill.billNumber}`}
+          subtitle={`Contractor: ${printBill.contractorName} · Period: ${printBill.periodStart} to ${printBill.periodEnd}`}
+          maxWidth="max-w-3xl"
+        >
+          <div className="space-y-4">
+            <div className="no-print flex justify-end">
+              <button
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white"
+              >
+                <Printer className="h-3.5 w-3.5" /> Print / Save PDF
+              </button>
             </div>
 
-            <table className="mt-4 w-full text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead className="bg-slate-100">
                 <tr>
-                  <th className="p-2">Code</th>
-                  <th className="p-2">Work Description</th>
-                  <th className="p-2 text-right">Qty</th>
-                  <th className="p-2 text-right">BOQ Rate</th>
-                  <th className="p-2 text-right">Amount</th>
+                  <th className="p-2.5">Code</th>
+                  <th className="p-2.5">Work Description</th>
+                  <th className="p-2.5 text-right">Qty</th>
+                  <th className="p-2.5 text-right">BOQ Rate</th>
+                  <th className="p-2.5 text-right">Amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {printBill.lines.map((l, idx) => (
                   <tr key={idx}>
-                    <td className="p-2 font-mono">{l.itemCode}</td>
-                    <td className="p-2">{l.description}</td>
-                    <td className="p-2 text-right">
+                    <td className="p-2.5 font-mono">{l.itemCode}</td>
+                    <td className="p-2.5">{l.description}</td>
+                    <td className="p-2.5 text-right">
                       {l.quantity} {l.unit}
                     </td>
-                    <td className="p-2 text-right">{formatInr(l.approvedRate)}</td>
-                    <td className="p-2 text-right font-semibold">{formatInr(l.amount)}</td>
+                    <td className="p-2.5 text-right">{formatInr(l.approvedRate)}</td>
+                    <td className="p-2.5 text-right font-semibold">
+                      {formatInr(l.amount)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
 
-            <div className="mt-4 space-y-1 border-t pt-3 text-sm">
+            <div className="space-y-1.5 border-t pt-3 text-sm">
               <div className="flex justify-between">
                 <span>Gross Work Value</span>
                 <strong>{formatInr(printBill.grossAmount)}</strong>
@@ -503,13 +888,13 @@ export function BillingPage({
                 <span>Less: Other Deductions</span>
                 <span>-{formatInr(printBill.otherDeductions)}</span>
               </div>
-              <div className="flex justify-between border-t pt-2 text-base font-bold text-emerald-700">
+              <div className="flex justify-between border-t pt-2 text-base font-extrabold text-emerald-700">
                 <span>NET PAYABLE CERTIFICATE</span>
                 <span>{formatInr(printBill.netPayable)}</span>
               </div>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

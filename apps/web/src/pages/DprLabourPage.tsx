@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Check, Plus, X } from "lucide-react";
+import { Check, FileUp, Plus, Printer, X } from "lucide-react";
 import {
   LABOUR_CATEGORIES,
   type BoqItem,
@@ -8,7 +8,8 @@ import {
   type LabourCategory,
   type Site,
 } from "@erp/shared";
-import { apiRequest, formatInr } from "../api";
+import { apiRequest, formatInr, uploadFileToErp } from "../api";
+import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
 
 export function DprLabourPage({
   siteId,
@@ -25,8 +26,13 @@ export function DprLabourPage({
   }>({ totalWorkers: 0, totalWage: 0, byCategory: {} });
   const [dprs, setDprs] = useState<DprReport[]>([]);
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
+  const [printDpr, setPrintDpr] = useState<DprReport | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+
+  // Modals
+  const [showLabourModal, setShowLabourModal] = useState(false);
+  const [showDprModal, setShowDprModal] = useState(false);
 
   // Mark labour form
   const [targetSiteId, setTargetSiteId] = useState(
@@ -47,6 +53,9 @@ export function DprLabourPage({
   const [unit, setUnit] = useState("Sq.ft");
   const [dprBoqId, setDprBoqId] = useState("");
   const [dprMatQty, setDprMatQty] = useState("");
+  const [machineryInput, setMachineryInput] = useState("Concrete Mixer, Bar Bender");
+  const [hindrances, setHindrances] = useState("");
+  const [photoFileIds, setPhotoFileIds] = useState<string[]>([]);
 
   async function loadAll() {
     setErr("");
@@ -96,10 +105,22 @@ export function DprLabourPage({
         }),
       });
       setWorkerName("");
+      setShowLabourModal(false);
       setMsg("Labour attendance marked & category summary updated.");
       await loadAll();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Failed to mark labour");
+    }
+  }
+
+  async function handleDprPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const uploaded = await uploadFileToErp(file);
+      setPhotoFileIds((prev) => [...prev, uploaded.id]);
+    } catch (err: unknown) {
+      setErr(err instanceof Error ? err.message : "Photo upload failed");
     }
   }
 
@@ -135,10 +156,19 @@ export function DprLabourPage({
                   },
                 ]
               : [],
+          machineryUsed: machineryInput
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean),
+          hindrances: hindrances || undefined,
+          photoFileIds,
         }),
       });
       setWorkSummary("");
       setDprMatQty("");
+      setHindrances("");
+      setPhotoFileIds([]);
+      setShowDprModal(false);
       setMsg(
         `DPR submitted for ${res.dpr.siteName} (${res.dpr.totalLabourCount} deployed workers) — instantly visible at Head Office!`,
       );
@@ -162,129 +192,74 @@ export function DprLabourPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">
-          6. Labour Attendance & Daily Progress Report (DPR)
-        </h2>
-        <p className="text-sm text-slate-500">
-          Labour-wise & category-wise daily muster roll, site DPR submission with automatic Head Office availability, and optional BOQ consumption linkage.
-        </p>
-      </div>
+      <PageHeader
+        title="6. Labour Attendance & Daily Progress Report (DPR)"
+        subtitle="Category-wise labour muster roll, daily wages, site DPR submission with photos & machinery, and instant Head Office availability."
+        actions={
+          <>
+            <button
+              onClick={() => setShowLabourModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800"
+            >
+              <Plus className="h-4 w-4" /> Mark Labour
+            </button>
+            <button
+              onClick={() => setShowDprModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" /> Submit Site DPR
+            </button>
+          </>
+        }
+      />
 
       {msg && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-800">
           {msg}
         </div>
       )}
       {err && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-medium text-red-700">
           {err}
         </div>
       )}
 
       {/* Category-wise Labour Summary */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-slate-900">
-            Today's Labour Deployment ({summary.totalWorkers} Workers · Total Wages:{" "}
-            {formatInr(summary.totalWage)})
-          </h3>
-        </div>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <h3 className="mb-3 text-sm font-bold text-slate-900">
+          Today's Labour Deployment ({summary.totalWorkers} Workers · Total Wages:{" "}
+          {formatInr(summary.totalWage)})
+        </h3>
         <div className="mb-4 flex flex-wrap gap-2">
           {Object.entries(summary.byCategory).map(([cat, info]) => (
             <div
               key={cat}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
             >
               <strong>{cat}:</strong> {info.count} ({formatInr(info.totalWage)})
             </div>
           ))}
         </div>
 
-        <form onSubmit={handleMarkLabour} className="grid gap-2.5 md:grid-cols-6">
-          <select
-            value={targetSiteId}
-            onChange={(e) => setTargetSiteId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-          >
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="Worker Name"
-            value={workerName}
-            onChange={(e) => setWorkerName(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as LabourCategory)}
-            className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-          >
-            {LABOUR_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <select
-            value={shift}
-            onChange={(e) =>
-              setShift(e.target.value as "FULL_DAY" | "HALF_DAY" | "ABSENT")
-            }
-            className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-          >
-            <option value="FULL_DAY">Full Day</option>
-            <option value="HALF_DAY">Half Day</option>
-            <option value="ABSENT">Absent</option>
-          </select>
-          <div className="flex gap-1">
-            <input
-              type="number"
-              placeholder="Wage"
-              value={dailyWage}
-              onChange={(e) => setDailyWage(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
-            />
-            <input
-              type="number"
-              placeholder="OT"
-              value={overtimeHours}
-              onChange={(e) => setOvertimeHours(e.target.value)}
-              className="w-16 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-            />
-          </div>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
-          >
-            <Plus className="h-4 w-4" /> Mark Labour
-          </button>
-        </form>
-
-        <div className="mt-4 overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 uppercase text-slate-500">
               <tr>
-                <th className="px-3 py-2">Worker</th>
-                <th className="px-3 py-2">Category</th>
-                <th className="px-3 py-2">Shift</th>
-                <th className="px-3 py-2 text-right">OT Hrs</th>
-                <th className="px-3 py-2 text-right">Total Wage</th>
+                <th className="px-3 py-2.5">Worker</th>
+                <th className="px-3 py-2.5">Category</th>
+                <th className="px-3 py-2.5">Shift</th>
+                <th className="px-3 py-2.5 text-right">OT Hrs</th>
+                <th className="px-3 py-2.5 text-right">Total Wage</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {labour.map((l) => (
                 <tr key={l.id}>
-                  <td className="px-3 py-2 font-medium">{l.workerName}</td>
-                  <td className="px-3 py-2">{l.category}</td>
-                  <td className="px-3 py-2">{l.shift}</td>
-                  <td className="px-3 py-2 text-right">{l.overtimeHours}</td>
-                  <td className="px-3 py-2 text-right font-semibold">
+                  <td className="px-3 py-2.5 font-semibold">{l.workerName}</td>
+                  <td className="px-3 py-2.5">{l.category}</td>
+                  <td className="px-3 py-2.5">{l.shift}</td>
+                  <td className="px-3 py-2.5 text-right">{l.overtimeHours}</td>
+                  <td className="px-3 py-2.5 text-right font-bold">
                     {formatInr(l.totalWage)}
                   </td>
                 </tr>
@@ -294,114 +269,16 @@ export function DprLabourPage({
         </div>
       </div>
 
-      {/* Submit DPR */}
-      <form
-        onSubmit={handleSubmitDpr}
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <h3 className="mb-3 font-semibold text-slate-900">
-          Submit Daily Progress Report (DPR)
-        </h3>
-        <div className="grid gap-3 md:grid-cols-4">
-          <select
-            value={targetSiteId}
-            onChange={(e) => setTargetSiteId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={weather}
-            onChange={(e) => setWeather(e.target.value as "CLEAR" | "CLOUDY" | "RAINY")}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="CLEAR">Weather: Clear</option>
-            <option value="CLOUDY">Weather: Cloudy</option>
-            <option value="RAINY">Weather: Rainy</option>
-          </select>
-          <input
-            placeholder="Activity Name"
-            value={activityName}
-            onChange={(e) => setActivityName(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <div className="flex gap-1">
-            <input
-              placeholder="Area"
-              value={locationArea}
-              onChange={(e) => setLocationArea(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
-            />
-            <input
-              type="number"
-              placeholder="Qty"
-              value={quantityDone}
-              onChange={(e) => setQuantityDone(e.target.value)}
-              className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-            />
-            <input
-              placeholder="Unit"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              className="w-16 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-            />
-          </div>
-        </div>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-          <textarea
-            rows={2}
-            placeholder="Work completed summary, progress & site activities..."
-            value={workSummary}
-            onChange={(e) => setWorkSummary(e.target.value)}
-            className="md:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-          <div className="space-y-2">
-            <select
-              value={dprBoqId}
-              onChange={(e) => setDprBoqId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
-            >
-              <option value="">Optional: Link Material Consumed to BOQ</option>
-              {boqItems.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.materialName} ({b.unit})
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              placeholder="Material Qty Consumed Today"
-              value={dprMatQty}
-              onChange={(e) => setDprMatQty(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
-            />
-          </div>
-        </div>
-        <div className="mt-3 flex justify-end">
-          <button
-            type="submit"
-            className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
-          >
-            Submit DPR to Head Office
-          </button>
-        </div>
-      </form>
-
       {/* DPR History & HO Review */}
       <div className="space-y-3">
         {dprs.map((d) => (
           <div
             key={d.id}
-            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="font-semibold text-slate-900">
+                <div className="font-bold text-slate-900">
                   {d.siteName} — {d.reportDate}
                 </div>
                 <div className="text-xs text-slate-500">
@@ -410,28 +287,24 @@ export function DprLabourPage({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                    d.status === "APPROVED"
-                      ? "bg-emerald-100 text-emerald-800"
-                      : d.status === "RETURNED"
-                        ? "bg-red-100 text-red-800"
-                        : "bg-blue-100 text-blue-800"
-                  }`}
+                <StatusBadge status={d.status} />
+                <button
+                  onClick={() => setPrintDpr(d)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold"
                 >
-                  {d.status}
-                </span>
+                  <Printer className="h-3 w-3" /> Print DPR
+                </button>
                 {d.status === "SUBMITTED" && (
                   <>
                     <button
                       onClick={() => handleReviewDpr(d.id, "APPROVED")}
-                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white"
                     >
                       <Check className="h-3 w-3" /> Approve
                     </button>
                     <button
                       onClick={() => handleReviewDpr(d.id, "RETURNED")}
-                      className="inline-flex items-center gap-1 rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white"
                     >
                       <X className="h-3 w-3" /> Return
                     </button>
@@ -443,7 +316,7 @@ export function DprLabourPage({
             {d.activities.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-600">
                 {d.activities.map((a, idx) => (
-                  <span key={idx} className="rounded bg-slate-100 px-2 py-1">
+                  <span key={idx} className="rounded-lg bg-slate-100 px-2.5 py-1">
                     {a.activityName} ({a.locationArea}): {a.quantityDone} {a.unit}
                   </span>
                 ))}
@@ -452,6 +325,258 @@ export function DprLabourPage({
           </div>
         ))}
       </div>
+
+      {/* Mark Labour Modal */}
+      <Modal
+        open={showLabourModal}
+        onClose={() => setShowLabourModal(false)}
+        title="Mark Daily Labour Attendance"
+      >
+        <form onSubmit={handleMarkLabour} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={targetSiteId}
+              onChange={(e) => setTargetSiteId(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <input
+              placeholder="Worker Name"
+              value={workerName}
+              onChange={(e) => setWorkerName(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as LabourCategory)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              {LABOUR_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              value={shift}
+              onChange={(e) =>
+                setShift(e.target.value as "FULL_DAY" | "HALF_DAY" | "ABSENT")
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="FULL_DAY">Full Day</option>
+              <option value="HALF_DAY">Half Day</option>
+              <option value="ABSENT">Absent</option>
+            </select>
+            <input
+              type="number"
+              placeholder="Daily Wage (₹)"
+              value={dailyWage}
+              onChange={(e) => setDailyWage(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="number"
+              placeholder="Overtime Hours"
+              value={overtimeHours}
+              onChange={(e) => setOvertimeHours(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowLabourModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Save Labour Attendance
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Submit DPR Modal */}
+      <Modal
+        open={showDprModal}
+        onClose={() => setShowDprModal(false)}
+        title="Submit Daily Progress Report (DPR)"
+        subtitle="Automatically pulls today's site labour deployment and updates Head Office DPR feed."
+      >
+        <form onSubmit={handleSubmitDpr} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={targetSiteId}
+              onChange={(e) => setTargetSiteId(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={weather}
+              onChange={(e) =>
+                setWeather(e.target.value as "CLEAR" | "CLOUDY" | "RAINY")
+              }
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="CLEAR">Weather: Clear</option>
+              <option value="CLOUDY">Weather: Cloudy</option>
+              <option value="RAINY">Weather: Rainy</option>
+            </select>
+            <input
+              placeholder="Primary Activity"
+              value={activityName}
+              onChange={(e) => setActivityName(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <div className="flex gap-1">
+              <input
+                placeholder="Area"
+                value={locationArea}
+                onChange={(e) => setLocationArea(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
+              />
+              <input
+                type="number"
+                placeholder="Qty"
+                value={quantityDone}
+                onChange={(e) => setQuantityDone(e.target.value)}
+                className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
+              />
+              <input
+                placeholder="Unit"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                className="w-16 rounded-lg border border-slate-300 px-2 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <textarea
+            rows={2}
+            placeholder="Daily work completed summary..."
+            value={workSummary}
+            onChange={(e) => setWorkSummary(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            required
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={dprBoqId}
+              onChange={(e) => setDprBoqId(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2 py-2 text-xs"
+            >
+              <option value="">Optional: Link Material Consumed to BOQ</option>
+              {boqItems.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.materialName} ({b.unit})
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              placeholder="Material Qty Used Today"
+              value={dprMatQty}
+              onChange={(e) => setDprMatQty(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              placeholder="Machinery Used (comma separated)"
+              value={machineryInput}
+              onChange={(e) => setMachineryInput(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+            <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">
+              <FileUp className="h-3.5 w-3.5" />
+              Attach Site Photo ({photoFileIds.length})
+              <input type="file" className="hidden" onChange={handleDprPhoto} />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowDprModal(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-bold text-white"
+            >
+              Submit DPR
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Printable DPR Modal */}
+      {printDpr && (
+        <Modal
+          open={Boolean(printDpr)}
+          onClose={() => setPrintDpr(null)}
+          title={`DAILY PROGRESS REPORT — ${printDpr.siteName}`}
+          subtitle={`Date: ${printDpr.reportDate} · Weather: ${printDpr.weather} · Submitted by ${printDpr.submittedByName}`}
+        >
+          <div className="space-y-4 text-sm">
+            <div className="no-print flex justify-end">
+              <button
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                <Printer className="h-3.5 w-3.5" /> Print / PDF
+              </button>
+            </div>
+            <div>
+              <div className="text-xs font-bold uppercase text-slate-500">
+                Work Executed
+              </div>
+              <p className="mt-1">{printDpr.workSummary}</p>
+            </div>
+            <div>
+              <div className="text-xs font-bold uppercase text-slate-500">
+                Activities ({printDpr.activities.length})
+              </div>
+              <ul className="mt-1 list-disc pl-5 text-xs space-y-1">
+                {printDpr.activities.map((a, idx) => (
+                  <li key={idx}>
+                    {a.activityName} ({a.locationArea}): {a.quantityDone} {a.unit} (
+                    {a.progressPct}%)
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <div className="text-xs font-bold uppercase text-slate-500">
+                Labour Deployed ({printDpr.totalLabourCount} total)
+              </div>
+              <div className="mt-1 flex flex-wrap gap-2 text-xs">
+                {Object.entries(printDpr.labourSummary).map(([k, v]) => (
+                  <span key={k} className="rounded bg-slate-100 px-2 py-1">
+                    {k}: <strong>{v}</strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -461,4 +461,96 @@ describe("Full Construction ERP API Integration (All 6 Modules + RBAC)", () => {
     expect(approveRes.status).toBe(200);
     expect(approveRes.body.dpr.status).toBe("APPROVED");
   });
+
+  it("Enterprise Governance: Dynamic Role Master, User Management, Site Master & CSV Exports", async () => {
+    // 1. Create custom role STORE_KEEPER
+    const roleRes = await request(app)
+      .post("/api/roles")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        code: "STORE_KEEPER",
+        name: "Site Storekeeper",
+        description: "Manages site inventory and material issues",
+        permissions: ["sites:read", "inventory:read", "inventory:consume"],
+      });
+    expect(roleRes.status).toBe(201);
+    const customRoleId = roleRes.body.role.id as string;
+
+    // 2. Create user assigned to STORE_KEEPER
+    const userRes = await request(app)
+      .post("/api/auth/users")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        employeeCode: "EMP-099",
+        name: "Vikram Solanki",
+        email: "store@constructionerp.in",
+        phone: "+91 98250 99099",
+        department: "Stores",
+        designation: "Storekeeper",
+        password: "StoreUser@2026",
+        role: "STORE_KEEPER",
+        assignedSiteIds: ["site_ahm_skyline"],
+      });
+    expect(userRes.status).toBe(201);
+    const storeUserId = userRes.body.user.id as string;
+
+    const storeLogin = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "store@constructionerp.in", password: "StoreUser@2026" });
+    expect(storeLogin.status).toBe(200);
+    expect(storeLogin.body.user.permissions).toContain("inventory:consume");
+    const storeToken = storeLogin.body.token as string;
+
+    // Storekeeper cannot read accounts ledger before permission granted
+    const denied = await request(app)
+      .get("/api/accounts/ledger")
+      .set("Authorization", `Bearer ${storeToken}`);
+    expect(denied.status).toBe(403);
+
+    // 3. Grant boq:read dynamically via Role Master PATCH -> storekeeper inherits immediately
+    const patchRole = await request(app)
+      .patch(`/api/roles/${customRoleId}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        permissions: ["sites:read", "inventory:read", "inventory:consume", "boq:read"],
+      });
+    expect(patchRole.status).toBe(200);
+
+    const boqAllowed = await request(app)
+      .get("/api/boq?siteId=site_ahm_skyline")
+      .set("Authorization", `Bearer ${storeToken}`);
+    expect(boqAllowed.status).toBe(200);
+
+    // 4. Suspend user -> active token rejected immediately
+    await request(app)
+      .patch(`/api/auth/users/${storeUserId}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ active: false });
+
+    const blocked = await request(app)
+      .get("/api/boq?siteId=site_ahm_skyline")
+      .set("Authorization", `Bearer ${storeToken}`);
+    expect(blocked.status).toBe(401);
+
+    // 5. CSV exports & audit logs
+    const [prCsv, gstCsv, ledCsv, auditRes] = await Promise.all([
+      request(app)
+        .get("/api/registers/purchase?format=csv")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/registers/gst?format=csv")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/accounts/ledger?format=csv")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/audit-logs?module=ROLE_MASTER")
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
+    expect(prCsv.status).toBe(200);
+    expect(gstCsv.status).toBe(200);
+    expect(ledCsv.status).toBe(200);
+    expect(auditRes.status).toBe(200);
+    expect(auditRes.body.logs.length).toBeGreaterThan(0);
+  });
 });

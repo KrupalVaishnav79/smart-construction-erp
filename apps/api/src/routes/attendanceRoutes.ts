@@ -345,13 +345,62 @@ export function createAttendanceRouter(store: ErpStore, config: AppConfig): Rout
       byEmployee.set(r.userId, cur);
     }
 
+    const summaryList = Array.from(byEmployee.values());
+    if (req.query.format === "csv") {
+      const header =
+        "Employee Code,Name,Present Days,Half Days,Absent Days,Worked Hours,Overtime Hours\n";
+      const rows = summaryList
+        .map(
+          (s) =>
+            `"${s.employeeCode}","${s.userName}",${s.presentDays},${s.halfDays},${s.absentDays},${s.totalWorkedHours},${s.totalOvertimeHours}`,
+        )
+        .join("\n");
+      res.setHeader("Content-Type", "text/csv");
+      res.setHeader("Content-Disposition", `attachment; filename="hr-attendance-${period}.csv"`);
+      res.send(header + rows);
+      return;
+    }
+
     res.json({
       period,
       fromDate,
       toDate: today,
-      summary: Array.from(byEmployee.values()),
+      summary: summaryList,
       totalRecords: records.length,
     });
+  });
+
+  router.patch("/:id", requireAuth, requirePermission("attendance:manage"), async (req, res) => {
+    const status = req.body?.status;
+    if (!["PRESENT", "HALF_DAY", "ABSENT"].includes(status)) {
+      res.status(400).json({ error: "Status must be PRESENT, HALF_DAY, or ABSENT" });
+      return;
+    }
+    const workedHours =
+      typeof req.body?.workedHours === "number" && req.body.workedHours >= 0
+        ? round2(req.body.workedHours)
+        : undefined;
+    const overtimeHours =
+      typeof req.body?.overtimeHours === "number" && req.body.overtimeHours >= 0
+        ? round2(req.body.overtimeHours)
+        : undefined;
+
+    const updated = await store.updateById<StaffAttendance>(
+      "staff_attendance",
+      String(req.params.id),
+      (cur) => ({
+        ...cur,
+        status,
+        ...(workedHours !== undefined ? { workedHours } : {}),
+        ...(overtimeHours !== undefined ? { overtimeHours } : {}),
+        ...(typeof req.body?.notes === "string" ? { notes: req.body.notes } : {}),
+      }),
+    );
+    if (!updated) {
+      res.status(404).json({ error: "Attendance record not found" });
+      return;
+    }
+    res.json({ attendance: updated });
   });
 
   return router;

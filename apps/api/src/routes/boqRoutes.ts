@@ -178,6 +178,28 @@ export function createBoqRouter(store: ErpStore, config: AppConfig): Router {
     res.status(201).json({ item: { ...item, metrics: calculateBoqMetrics(item) } });
   });
 
+  router.patch("/:id", requireAuth, requirePermission("boq:write"), async (req, res) => {
+    const parsed = createBoqSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid BOQ update payload" });
+      return;
+    }
+    const updated = await store.updateById<BoqItem>(
+      "boq_items",
+      String(req.params.id),
+      (cur) => ({
+        ...cur,
+        ...parsed.data,
+        updatedAt: nowIso(),
+      }),
+    );
+    if (!updated) {
+      res.status(404).json({ error: "BOQ item not found" });
+      return;
+    }
+    res.json({ item: { ...updated, metrics: calculateBoqMetrics(updated) } });
+  });
+
   router.post("/consume", requireAuth, requirePermission("inventory:consume"), async (req, res) => {
     const parsed = consumeSchema.safeParse(req.body);
     if (!parsed.success) {

@@ -3,7 +3,10 @@ import jwt from "jsonwebtoken";
 import {
   canAccessSite,
   hasPermission,
+  ROLE_PERMISSIONS,
+  type BuiltinUserRole,
   type Permission,
+  type RoleDefinition,
   type User,
   type UserRole,
 } from "@erp/shared";
@@ -14,6 +17,7 @@ export interface AuthContext {
   email: string;
   name: string;
   role: UserRole;
+  permissions: Permission[];
   assignedSiteIds: string[];
 }
 
@@ -25,13 +29,31 @@ declare global {
   }
 }
 
-export function stripPassword(user: UserRecord): User {
+export function stripPassword(
+  user: UserRecord,
+  permissions?: Permission[],
+): User {
   const { passwordHash: _ignored, ...rest } = user;
-  return rest;
+  return permissions ? { ...rest, permissions } : rest;
+}
+
+export async function resolvePermissionsForRole(
+  store: ErpStore,
+  roleCode: string,
+): Promise<Permission[]> {
+  const roles = await store.findAll<RoleDefinition>(
+    "roles",
+    (r) => r.code.toUpperCase() === roleCode.toUpperCase(),
+  );
+  if (roles[0]) {
+    return roles[0].permissions;
+  }
+  const builtIn = ROLE_PERMISSIONS[roleCode as BuiltinUserRole];
+  return builtIn ? [...builtIn] : [];
 }
 
 export function signToken(user: UserRecord, jwtSecret: string): string {
-  const payload: AuthContext = {
+  const payload = {
     userId: user.id,
     email: user.email,
     name: user.name,
@@ -60,18 +82,21 @@ export function createAuthMiddleware(store: ErpStore, jwtSecret: string) {
         return;
       }
 
-      const decoded = jwt.verify(token, jwtSecret) as AuthContext;
+      const decoded = jwt.verify(token, jwtSecret) as { userId: string };
       const user = await store.findById<UserRecord>("users", decoded.userId);
       if (!user || !user.active) {
         res.status(401).json({ error: "Account inactive or not found" });
         return;
       }
 
+      const permissions = await resolvePermissionsForRole(store, user.role);
+
       req.auth = {
         userId: user.id,
         email: user.email,
         name: user.name,
         role: user.role,
+        permissions,
         assignedSiteIds: user.assignedSiteIds,
       };
       next();
@@ -87,7 +112,7 @@ export function requirePermission(permission: Permission) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    if (!hasPermission(req.auth.role, permission)) {
+    if (!hasPermission(req.auth.permissions, permission)) {
       res.status(403).json({
         error: `Forbidden: missing permission '${permission}' for role '${req.auth.role}'`,
       });

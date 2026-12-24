@@ -1,8 +1,11 @@
 import bcrypt from "bcryptjs";
 import {
+  BUILTIN_ROLE_DESCRIPTIONS,
+  BUILTIN_USER_ROLES,
   calculateContractorBill,
   calculatePurchaseTotals,
   evaluateAttendanceStatus,
+  ROLE_PERMISSIONS,
   type BgEmdRecord,
   type BoqItem,
   type Contractor,
@@ -12,6 +15,7 @@ import {
   type LabourAttendanceRecord,
   type MaterialConsumptionEntry,
   type PurchaseEntry,
+  type RoleDefinition,
   type Site,
   type SiteMeasurement,
   type StaffAttendance,
@@ -29,7 +33,30 @@ function addDaysIso(baseIso: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+export async function ensureRolesSeeded(store: ErpStore): Promise<void> {
+  const existing = await store.findAll<RoleDefinition>("roles");
+  const existingCodes = new Set(existing.map((r) => r.code));
+  const ts = nowIso();
+
+  for (const code of BUILTIN_USER_ROLES) {
+    if (!existingCodes.has(code)) {
+      const meta = BUILTIN_ROLE_DESCRIPTIONS[code];
+      await store.insert<RoleDefinition>("roles", {
+        id: `role_${code.toLowerCase()}`,
+        code,
+        name: meta.name,
+        description: meta.description,
+        permissions: [...ROLE_PERMISSIONS[code]],
+        isSystem: true,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+  }
+}
+
 export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> {
+  await ensureRolesSeeded(store);
   const existingUsers = await store.findAll<UserRecord>("users");
   if (existingUsers.length > 0) {
     return false;
@@ -102,6 +129,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Krupal Patel (Director)",
         email: "admin@constructionerp.in",
         phone: "+91 98250 11001",
+        department: "Executive Management",
+        designation: "Managing Director",
         role: "ADMIN",
         assignedSiteIds: [],
         active: true,
@@ -114,6 +143,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Rohan Desai (Project Manager)",
         email: "pm@constructionerp.in",
         phone: "+91 98250 11002",
+        department: "Projects",
+        designation: "Senior Project Manager",
         role: "PROJECT_MANAGER",
         assignedSiteIds: [site1Id, site2Id],
         active: true,
@@ -126,6 +157,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Meera Shah (Accounts Head)",
         email: "accounts@constructionerp.in",
         phone: "+91 98250 11003",
+        department: "Finance & Accounts",
+        designation: "Chartered Accountant",
         role: "ACCOUNTS",
         assignedSiteIds: [],
         active: true,
@@ -138,6 +171,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Harshil Mehta (Purchase Mgr)",
         email: "purchase@constructionerp.in",
         phone: "+91 98250 11004",
+        department: "Procurement",
+        designation: "Head of Procurement",
         role: "PURCHASE_MANAGER",
         assignedSiteIds: [],
         active: true,
@@ -150,6 +185,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Jayesh Parmar (Site Engineer)",
         email: "engineer@constructionerp.in",
         phone: "+91 98250 11005",
+        department: "Site Civil Engineering",
+        designation: "Senior Site Engineer",
         role: "SITE_ENGINEER",
         assignedSiteIds: [site1Id],
         active: true,
@@ -162,6 +199,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Mahesh Solanki (Site Supervisor)",
         email: "supervisor@constructionerp.in",
         phone: "+91 98250 11006",
+        department: "Site Execution",
+        designation: "Labour Supervisor",
         role: "SUPERVISOR",
         assignedSiteIds: [site1Id, site2Id],
         active: true,
@@ -174,6 +213,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Nidhi Trivedi (HR Manager)",
         email: "hr@constructionerp.in",
         phone: "+91 98250 11007",
+        department: "Human Resources",
+        designation: "HR Lead",
         role: "HR_MANAGER",
         assignedSiteIds: [],
         active: true,
@@ -186,6 +227,8 @@ export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> 
         name: "Karan Joshi (Tender Executive)",
         email: "tender@constructionerp.in",
         phone: "+91 98250 11008",
+        department: "Tendering & Contracts",
+        designation: "Senior Tender Engineer",
         role: "TENDER_EXECUTIVE",
         assignedSiteIds: [],
         active: true,

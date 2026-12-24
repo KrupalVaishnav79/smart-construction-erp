@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, Cpu, Database, Lock, Plus, ShieldCheck } from "lucide-react";
-import { USER_ROLES, type Site, type User, type UserRole } from "@erp/shared";
+import {
+  Activity,
+  CheckCircle2,
+  Cpu,
+  Database,
+  Search,
+  ShieldCheck,
+} from "lucide-react";
+import type { AuditLog } from "@erp/shared";
 import { apiRequest } from "../api";
+import { PageHeader } from "../components/UiKit";
 
 interface SystemStatus {
   databaseMode: "sqlite" | "mongodb";
@@ -27,96 +35,46 @@ interface SystemStatus {
   };
 }
 
-export function AdminSystemPage({
-  sites,
-  onSitesUpdated,
-}: {
-  sites: Site[];
-  onSitesUpdated: () => void;
-}) {
-  const [users, setUsers] = useState<User[]>([]);
+export function AdminSystemPage() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
-  const [msg, setMsg] = useState("");
-  const [err, setErr] = useState("");
-
-  // New user form
-  const [employeeCode, setEmployeeCode] = useState("");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("+91 98250 ");
-  const [password, setPassword] = useState("Construction@2026");
-  const [role, setRole] = useState<UserRole>("SITE_ENGINEER");
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [modFilter, setModFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
 
   async function loadAll() {
-    const [sRes, uRes] = await Promise.all([
+    const params = new URLSearchParams();
+    if (modFilter !== "ALL") params.set("module", modFilter);
+    if (search.trim()) params.set("search", search.trim());
+
+    const [sRes, aRes] = await Promise.all([
       apiRequest<SystemStatus>("/api/system/status"),
-      apiRequest<{ users: User[] }>("/api/auth/users").catch(() => ({ users: [] })),
+      apiRequest<{ logs: AuditLog[] }>(
+        `/api/audit-logs?${params.toString()}`,
+      ).catch(() => ({ logs: [] })),
     ]);
     setStatus(sRes);
-    setUsers(uRes.users);
+    setLogs(aRes.logs);
   }
 
   useEffect(() => {
     loadAll();
-  }, []);
-
-  async function handleCreateUser(e: React.FormEvent) {
-    e.preventDefault();
-    setErr("");
-    setMsg("");
-    try {
-      await apiRequest("/api/auth/users", {
-        method: "POST",
-        body: JSON.stringify({
-          employeeCode,
-          name,
-          email,
-          phone,
-          password,
-          role,
-          assignedSiteIds: sites[0] ? [sites[0].id] : [],
-        }),
-      });
-      setEmployeeCode("");
-      setName("");
-      setEmail("");
-      setMsg("User account created with RBAC permissions.");
-      await loadAll();
-    } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "User creation failed");
-    }
-  }
+  }, [modFilter]);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">
-          Users, RBAC Security & Phase 1-3 Architecture Status
-        </h2>
-        <p className="text-sm text-slate-500">
-          Centralized database status, role permissions, zero external API compliance, and Phase 3 optional AI readiness.
-        </p>
-      </div>
-
-      {msg && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          {msg}
-        </div>
-      )}
-      {err && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {err}
-        </div>
-      )}
+      <PageHeader
+        title="System Architecture, Audit Trail & Phase 3 AI Readiness"
+        subtitle="Centralized database health, compliance proof (Zero external APIs), full enterprise audit log, and optional Phase 3 AI modules."
+      />
 
       {/* System Compliance & DB Card */}
       {status && (
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center gap-2 font-semibold text-slate-900">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Database className="h-5 w-5 text-amber-600" /> Centralized Architecture & Compliance
             </div>
-            <ul className="mt-3 space-y-2 text-sm text-slate-700">
+            <ul className="mt-3 space-y-2.5 text-sm text-slate-700">
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 Active Database Mode:{" "}
@@ -137,9 +95,9 @@ export function AdminSystemPage({
             </ul>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-semibold text-slate-900">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                 <Cpu className="h-5 w-5 text-indigo-600" /> Phase 3 AI Integration (Optional)
               </div>
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
@@ -151,10 +109,12 @@ export function AdminSystemPage({
               {status.phase3Ai.modules.map((m) => (
                 <div
                   key={m.key}
-                  className="flex items-center justify-between rounded bg-slate-50 px-2.5 py-1.5 text-xs"
+                  className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5 text-xs"
                 >
-                  <span className="font-medium text-slate-800">{m.name}</span>
-                  <span className="text-slate-500">{m.status}</span>
+                  <span className="font-semibold text-slate-800">{m.name}</span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {m.status}
+                  </span>
                 </div>
               ))}
             </div>
@@ -162,95 +122,76 @@ export function AdminSystemPage({
         </div>
       )}
 
-      {/* User Management */}
-      {users.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-3 flex items-center gap-2 font-semibold text-slate-900">
-            <Lock className="h-4 w-4 text-amber-600" /> User Accounts & Role Matrix
+      {/* Enterprise Audit Trail */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Activity className="h-4 w-4 text-amber-600" /> Enterprise Audit Trail ({logs.length})
           </div>
-          <form onSubmit={handleCreateUser} className="mb-4 grid gap-2.5 md:grid-cols-6">
-            <input
-              placeholder="Emp Code (EMP-009)"
-              value={employeeCode}
-              onChange={(e) => setEmployeeCode(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
-            <input
-              placeholder="Full Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
-            <input
-              type="email"
-              placeholder="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
-            <input
-              placeholder="Phone"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              required
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && loadAll()}
+                placeholder="Search user or action..."
+                className="rounded-lg border border-slate-300 pl-8 pr-3 py-1 text-xs"
+              />
+            </div>
             <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
+              value={modFilter}
+              onChange={(e) => setModFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
             >
-              {USER_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
+              <option value="ALL">All Modules</option>
+              <option value="ROLE_MASTER">Role Master</option>
+              <option value="USER_MANAGEMENT">User Management</option>
+              <option value="SITE_MASTER">Site Master</option>
+              <option value="PURCHASE">Purchase</option>
+              <option value="BILLING">Contractor Billing</option>
+              <option value="BOQ">BOQ</option>
+              <option value="DPR">DPR</option>
+              <option value="AUTOMATION">Automation</option>
             </select>
             <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+              onClick={loadAll}
+              className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-semibold text-white"
             >
-              <Plus className="h-4 w-4" /> Add User
+              Filter
             </button>
-          </form>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Code</th>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Email</th>
-                  <th className="px-3 py-2">Role</th>
-                  <th className="px-3 py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="px-3 py-2 font-mono text-xs">{u.employeeCode}</td>
-                    <td className="px-3 py-2 font-medium">{u.name}</td>
-                    <td className="px-3 py-2 text-xs text-slate-600">{u.email}</td>
-                    <td className="px-3 py-2">
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold">
-                        {u.role}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
-                        {u.active ? "Active" : "Suspended"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         </div>
-      )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 uppercase text-slate-500">
+              <tr>
+                <th className="px-3 py-2.5">Timestamp</th>
+                <th className="px-3 py-2.5">Actor</th>
+                <th className="px-3 py-2.5">Module</th>
+                <th className="px-3 py-2.5">Action</th>
+                <th className="px-3 py-2.5">Details</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {logs.map((l) => (
+                <tr key={l.id}>
+                  <td className="px-3 py-2 font-mono text-slate-500">
+                    {new Date(l.createdAt).toLocaleString()}
+                  </td>
+                  <td className="px-3 py-2 font-semibold text-slate-800">
+                    {l.userName}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-amber-700">{l.module}</td>
+                  <td className="px-3 py-2 font-semibold">{l.action}</td>
+                  <td className="px-3 py-2 text-slate-600">{l.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

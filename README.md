@@ -54,7 +54,12 @@ smart-construction-erp/
 6. **Labour Attendance & Daily Progress Report (DPR)**
    - Labour-wise & category-wise attendance muster roll with automatic wage calculation.
    - DPR submission from site (auto-linked labour counts, activities, site photos, optional BOQ material usage) immediately visible at Head Office for PM/Admin approval.
-7. **Phase 2 Automation & Phase 3 Optional AI Readiness**
+7. **Enterprise Governance (Role Master, User Management, Site Master & Audit Trail)**
+   - **Role Master & Dynamic Permission Matrix (`/api/roles`):** Create custom roles or customize built-in role permissions across 34 granular module actions.
+   - **User Management (`/api/auth/users`):** Onboard staff, filter/search, edit multi-site access, suspend/reactivate, and admin password resets.
+   - **Project & Site Master (`/api/sites`):** Configure project budgets, status, and GPS geofence coordinates/radius.
+   - **Audit Trail (`/api/audit-logs`):** Filterable history of Role, User, Site, Purchase, Billing, BOQ, DPR & Automation actions.
+8. **Phase 2 Automation & Phase 3 Optional AI Readiness**
    - Rule-based automation runner (`POST /api/automation/run-checks`) for BOQ excess, BG/EMD expiry, missing tender docs, and missing daily DPR reminders.
    - Phase 3 AI capabilities (`AI_ENABLED=false` by default) isolated cleanly for future opt-in.
 

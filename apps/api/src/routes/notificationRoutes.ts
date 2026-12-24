@@ -91,9 +91,24 @@ export function createNotificationRouter(
     },
   );
 
-  router.get("/audit-logs", requireAuth, requirePermission("reports:read"), async (_req, res) => {
-    const logs = await store.findAll<AuditLog>("audit_logs");
-    res.json({ logs: logs.slice(0, 100) });
+  router.get("/audit-logs", requireAuth, requirePermission("reports:read"), async (req, res) => {
+    const mod = typeof req.query.module === "string" && req.query.module !== "ALL"
+      ? req.query.module
+      : undefined;
+    const search = typeof req.query.search === "string"
+      ? req.query.search.trim().toLowerCase()
+      : "";
+    const logs = await store.findAll<AuditLog>("audit_logs", (l) => {
+      if (mod && l.module !== mod) return false;
+      if (
+        search &&
+        !`${l.userName} ${l.action} ${l.module} ${l.detail}`.toLowerCase().includes(search)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    res.json({ logs: logs.slice(0, 150) });
   });
 
   router.get("/system/status", requireAuth, async (_req, res) => {
