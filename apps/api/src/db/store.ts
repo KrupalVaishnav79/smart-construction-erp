@@ -17,6 +17,12 @@ export type CollectionName =
   | "sites"
   | "files"
   | "vendors"
+  | "units"
+  | "materials"
+  | "labour_trades"
+  | "workers"
+  | "machinery"
+  | "work_activities"
   | "boq_items"
   | "purchases"
   | "purchase_register"
@@ -44,6 +50,12 @@ export const ALL_COLLECTIONS: readonly CollectionName[] = [
   "sites",
   "files",
   "vendors",
+  "units",
+  "materials",
+  "labour_trades",
+  "workers",
+  "machinery",
+  "work_activities",
   "boq_items",
   "purchases",
   "purchase_register",

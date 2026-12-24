@@ -1,8 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { AlertOctagon, Edit3, Plus, Trash2 } from "lucide-react";
-import type { BoqItem, MaterialConsumptionEntry, Site } from "@erp/shared";
+import { AlertOctagon, Edit3, Plus, Printer, Trash2 } from "lucide-react";
+import type {
+  BoqItem,
+  MaterialConsumptionEntry,
+  MaterialMaster,
+  Site,
+  UnitMaster,
+} from "@erp/shared";
 import { apiRequest, formatInr } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
+import { PrintableBoqReport } from "../components/PrintDocuments";
 
 interface EnrichedBoq extends BoqItem {
   metrics: {
@@ -24,6 +31,9 @@ export function BoqPage({
 }) {
   const [items, setItems] = useState<EnrichedBoq[]>([]);
   const [history, setHistory] = useState<MaterialConsumptionEntry[]>([]);
+  const [materialsMaster, setMaterialsMaster] = useState<MaterialMaster[]>([]);
+  const [unitsMaster, setUnitsMaster] = useState<UnitMaster[]>([]);
+  const [showPrintReport, setShowPrintReport] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -53,15 +63,20 @@ export function BoqPage({
   async function loadAll() {
     setErr("");
     try {
-      const [bRes, hRes] = await Promise.all([
+      const [bRes, hRes, mRes] = await Promise.all([
         apiRequest<{ items: EnrichedBoq[] }>(`/api/boq?siteId=${siteId}`),
         apiRequest<{ records: MaterialConsumptionEntry[] }>(
           `/api/boq/consumption-history?siteId=${siteId}`,
         ),
+        apiRequest<{ materials: MaterialMaster[]; units: UnitMaster[] }>(
+          "/api/masters/all",
+        ).catch(() => ({ materials: [], units: [] })),
       ]);
       setItems(bRes.items);
       if (!selectedBoqId && bRes.items[0]) setSelectedBoqId(bRes.items[0].id);
       setHistory(hRes.records);
+      setMaterialsMaster(mRes.materials);
+      setUnitsMaster(mRes.units);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Failed to load BOQ");
     }
@@ -198,6 +213,12 @@ export function BoqPage({
         subtitle="Monitors approved BOQ quantities vs site purchases vs actual consumption, with automated excess consumption alerts."
         actions={
           <>
+            <button
+              onClick={() => setShowPrintReport(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              <Printer className="h-4 w-4" /> Print BOQ PDF
+            </button>
             <button
               onClick={() => setShowConsumeModal(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
@@ -461,6 +482,34 @@ export function BoqPage({
         title={editingBoq ? `Revise BOQ — ${editingBoq.materialName}` : "Add Approved BOQ Item"}
       >
         <form onSubmit={handleSaveBoq} className="space-y-3">
+          {!editingBoq && materialsMaster.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5">
+              <label className="mb-1 block text-[11px] font-bold uppercase text-amber-900">
+                Auto-Fill from Material Master (Recommended)
+              </label>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const m = materialsMaster.find((x) => x.id === e.target.value);
+                  if (m) {
+                    setItemCode(m.materialCode);
+                    setMaterialName(m.name);
+                    setCategory(m.category);
+                    setUnit(m.unit);
+                    setApprovedRate(String(m.defaultRate));
+                  }
+                }}
+                className="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm"
+              >
+                <option value="">-- Select from Material Master Catalog --</option>
+                {materialsMaster.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.materialCode} · {m.name} ({m.unit} @ {formatInr(m.defaultRate)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <select
               value={newSiteId}
@@ -503,13 +552,22 @@ export function BoqPage({
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               required
             />
-            <input
-              placeholder="Unit"
+            <select
+              aria-label="Unit Master"
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               required
-            />
+            >
+              {!unitsMaster.some((u) => u.code === unit) && unit && (
+                <option value={unit}>{unit}</option>
+              )}
+              {unitsMaster.map((u) => (
+                <option key={u.id} value={u.code}>
+                  {u.code} ({u.name})
+                </option>
+              ))}
+            </select>
             <input
               type="number"
               placeholder="Approved Rate (₹)"
@@ -544,6 +602,21 @@ export function BoqPage({
           </div>
         </form>
       </Modal>
+
+      {showPrintReport && (
+        <PrintableBoqReport
+          items={filteredItems}
+          siteLabel={
+            siteId === "ALL"
+              ? "All Construction Sites"
+              : sites.find((s) => s.id === siteId)?.name || siteId
+          }
+          totalBoqVal={totalBoqVal}
+          totalConsumedVal={totalConsumedVal}
+          exceededCount={exceededCount}
+          onClose={() => setShowPrintReport(false)}
+        />
+      )}
     </div>
   );
 }

@@ -659,4 +659,77 @@ describe("Full Construction ERP API Integration (All 6 Modules + RBAC)", () => {
       .set("Authorization", `Bearer ${adminToken}`);
     expect(labDel.status).toBe(200);
   });
+
+  it("Master Tables Hub: CRUD APIs and /api/masters/all bundle", async () => {
+    const bundleRes = await request(app)
+      .get("/api/masters/all")
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(bundleRes.status).toBe(200);
+    expect(bundleRes.body.units.length).toBeGreaterThanOrEqual(5);
+    expect(bundleRes.body.materials.length).toBeGreaterThanOrEqual(5);
+    expect(bundleRes.body.trades.length).toBeGreaterThanOrEqual(5);
+    expect(bundleRes.body.workers.length).toBeGreaterThanOrEqual(4);
+    expect(bundleRes.body.machinery.length).toBeGreaterThanOrEqual(4);
+    expect(bundleRes.body.activities.length).toBeGreaterThanOrEqual(4);
+
+    // Create + Patch + Delete Material Master
+    const matAdd = await request(app)
+      .post("/api/masters/materials")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        materialCode: "MAT-RMC-30",
+        name: "Ready Mix Concrete M30",
+        category: "Concrete",
+        unit: "Cum",
+        defaultRate: 5200,
+        gstRatePct: 18,
+        hsnCode: "38245010",
+      });
+    expect(matAdd.status).toBe(201);
+    const matId = matAdd.body.material.id;
+
+    const matPatch = await request(app)
+      .patch(`/api/masters/materials/${matId}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ defaultRate: 5450 });
+    expect(matPatch.status).toBe(200);
+    expect(matPatch.body.material.defaultRate).toBe(5450);
+
+    // Create Unit Master & Trade Master & Worker Master
+    const uAdd = await request(app)
+      .post("/api/masters/units")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ code: "Rmt", name: "Running Meter" });
+    expect(uAdd.status).toBe(201);
+
+    const tAdd = await request(app)
+      .post("/api/masters/trades")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        code: "TILE_FITTER",
+        name: "Ceramic Tile Fitter",
+        defaultDailyWage: 900,
+        overtimeMultiplier: 1.5,
+      });
+    expect(tAdd.status).toBe(201);
+
+    const wAdd = await request(app)
+      .post("/api/masters/workers")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        workerCode: "WRK-901",
+        name: "Babu Parmar",
+        tradeCode: "TILE_FITTER",
+        contractorId: "ctr_bharat_rcc",
+        siteId: "site_ahm_skyline",
+        phone: "+91 99999 88888",
+        dailyWage: 900,
+      });
+    expect(wAdd.status).toBe(201);
+
+    const matDel = await request(app)
+      .delete(`/api/masters/materials/${matId}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(matDel.status).toBe(200);
+  });
 });

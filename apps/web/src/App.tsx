@@ -5,6 +5,7 @@ import {
   Building2,
   ChevronDown,
   ClipboardCheck,
+  Database,
   FileSpreadsheet,
   HardHat,
   Layers,
@@ -36,6 +37,7 @@ import { AdminSystemPage } from "./pages/AdminSystemPage";
 import { RoleMasterPage } from "./pages/RoleMasterPage";
 import { UserManagementPage } from "./pages/UserManagementPage";
 import { SitesMasterPage } from "./pages/SitesMasterPage";
+import { MasterTablesPage } from "./pages/MasterTablesPage";
 
 const DEMO_ACCOUNTS = [
   { label: "Director / Admin", email: "admin@constructionerp.in" },
@@ -110,6 +112,13 @@ const NAV_ITEMS: NavItem[] = [
     label: "Project & Site Master",
     section: "Master & Governance",
     icon: Building2,
+    requiredPermission: "sites:read",
+  },
+  {
+    id: "masters",
+    label: "Master Tables Hub",
+    section: "Master & Governance",
+    icon: Database,
     requiredPermission: "sites:read",
   },
   {
@@ -364,6 +373,7 @@ export function App() {
     { label: "+ New Tender", tab: "tenders", modal: "tender", perm: "tender:write" as Permission },
     { label: "+ Manual Staff Attendance", tab: "attendance", modal: "manual", perm: "attendance:manage" as Permission },
     { label: "+ Construction Site", tab: "sites", modal: "create", perm: "sites:write" as Permission },
+    { label: "+ Master Record (Catalog / UOM / Trade)", tab: "masters", modal: "create", perm: "sites:write" as Permission },
     { label: "+ Onboard Staff User", tab: "users", modal: "create", perm: "users:write" as Permission },
     { label: "+ Custom Role", tab: "roles", modal: "create", perm: "roles:write" as Permission },
   ].filter((q) => can(q.perm));
@@ -618,6 +628,9 @@ export function App() {
               onSitesChanged={loadHeaderData}
               quickAction={quickAction}
             />
+          )}
+          {activeTab === "masters" && (
+            <MasterTablesPage sites={sites} quickAction={quickAction} />
           )}
           {activeTab === "users" && (
             <UserManagementPage sites={sites} quickAction={quickAction} />

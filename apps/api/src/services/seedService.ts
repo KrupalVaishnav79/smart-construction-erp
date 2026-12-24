@@ -21,6 +21,12 @@ import {
   type StaffAttendance,
   type Tender,
   type Vendor,
+  type LabourTradeMaster,
+  type MachineryMaster,
+  type MaterialMaster,
+  type UnitMaster,
+  type WorkActivityMaster,
+  type WorkerMaster,
 } from "@erp/shared";
 import type { ErpStore, UserRecord } from "../db/store.js";
 import { newId, nowIso, todayIso } from "../utils/id.js";
@@ -55,8 +61,135 @@ export async function ensureRolesSeeded(store: ErpStore): Promise<void> {
   }
 }
 
+export async function ensureMasterTablesSeeded(store: ErpStore): Promise<void> {
+  const ts = nowIso();
+
+  if ((await store.findAll<UnitMaster>("units")).length === 0) {
+    const units: Array<[string, string]> = [
+      ["Bags", "50 kg Cement Bag"],
+      ["MT", "Metric Ton"],
+      ["Cum", "Cubic Meter"],
+      ["Sq.ft", "Square Feet"],
+      ["Sq.m", "Square Meter"],
+      ["Nos", "Numbers / Pieces"],
+      ["Kg", "Kilogram"],
+      ["Rmt", "Running Meter"],
+      ["Ltr", "Litre"],
+    ];
+    for (const [code, name] of units) {
+      await store.insert<UnitMaster>("units", {
+        id: newId("uom"),
+        code,
+        name,
+        active: true,
+        createdAt: ts,
+      });
+    }
+  }
+
+  if ((await store.findAll<MaterialMaster>("materials")).length === 0) {
+    const mats: Array<Omit<MaterialMaster, "id" | "active" | "createdAt">> = [
+      { materialCode: "MAT-CEM-53", name: "OPC 53 Grade Cement", category: "Civil Structure", unit: "Bags", defaultRate: 390, gstRatePct: 28, hsnCode: "25232910" },
+      { materialCode: "MAT-CEM-PPC", name: "PPC Cement", category: "Masonry & Plaster", unit: "Bags", defaultRate: 375, gstRatePct: 28, hsnCode: "25232920" },
+      { materialCode: "MAT-STL-FE550", name: "TMT Steel Bar Fe-550D", category: "Reinforcement", unit: "MT", defaultRate: 62500, gstRatePct: 18, hsnCode: "72142090" },
+      { materialCode: "MAT-SND-RVR", name: "Washed River Sand", category: "Aggregates & Sand", unit: "Cum", defaultRate: 1450, gstRatePct: 5, hsnCode: "25051011" },
+      { materialCode: "MAT-AGG-20", name: "Crushed Aggregate 20mm", category: "Aggregates & Sand", unit: "Cum", defaultRate: 1150, gstRatePct: 5, hsnCode: "25171010" },
+      { materialCode: "MAT-AAC-200", name: "AAC Blocks 200mm", category: "Masonry & Plaster", unit: "Nos", defaultRate: 68, gstRatePct: 18, hsnCode: "68101190" },
+    ];
+    for (const m of mats) {
+      await store.insert<MaterialMaster>("materials", {
+        id: newId("mat"),
+        ...m,
+        active: true,
+        createdAt: ts,
+      });
+    }
+  }
+
+  if ((await store.findAll<LabourTradeMaster>("labour_trades")).length === 0) {
+    const trades: Array<[string, string, number]> = [
+      ["MASON", "Mason (Kadiya)", 850],
+      ["HELPER", "Unskilled Helper", 550],
+      ["CARPENTER", "Shuttering Carpenter", 820],
+      ["BAR_BENDER", "Bar Bender / Steel Fitter", 800],
+      ["ELECTRICIAN", "Site Electrician", 900],
+      ["PLUMBER", "Site Plumber", 880],
+      ["WELDER", "Structural Welder", 920],
+      ["PAINTER", "Building Painter", 780],
+      ["OPERATOR", "Machinery Operator", 950],
+    ];
+    for (const [code, name, defaultDailyWage] of trades) {
+      await store.insert<LabourTradeMaster>("labour_trades", {
+        id: newId("trd"),
+        code,
+        name,
+        defaultDailyWage,
+        overtimeMultiplier: 1.0,
+        active: true,
+        createdAt: ts,
+      });
+    }
+  }
+
+  if ((await store.findAll<WorkerMaster>("workers")).length === 0) {
+    const workers: Array<Omit<WorkerMaster, "id" | "active" | "createdAt">> = [
+      { workerCode: "WRK-101", name: "Rameshbhai Nayak", tradeCode: "MASON", contractorId: "ctr_bharat_rcc", siteId: "site_ahm_skyline", phone: "+91 98251 10001", dailyWage: 850 },
+      { workerCode: "WRK-102", name: "Suresh Thakor", tradeCode: "MASON", contractorId: "ctr_bharat_rcc", siteId: "site_ahm_skyline", phone: "+91 98251 10002", dailyWage: 850 },
+      { workerCode: "WRK-103", name: "Kalu Rathwa", tradeCode: "HELPER", contractorId: "ctr_bharat_rcc", siteId: "site_ahm_skyline", phone: "+91 98251 10003", dailyWage: 550 },
+      { workerCode: "WRK-104", name: "Dinesh Vaghela", tradeCode: "BAR_BENDER", contractorId: "ctr_bharat_rcc", siteId: "site_ahm_skyline", phone: "+91 98251 10004", dailyWage: 800 },
+      { workerCode: "WRK-105", name: "Pravin Gohil", tradeCode: "CARPENTER", contractorId: "ctr_bharat_rcc", siteId: "site_sanand_gidc", phone: "+91 98251 10005", dailyWage: 820 },
+    ];
+    for (const w of workers) {
+      await store.insert<WorkerMaster>("workers", {
+        id: newId("wrk"),
+        ...w,
+        active: true,
+        createdAt: ts,
+      });
+    }
+  }
+
+  if ((await store.findAll<MachineryMaster>("machinery")).length === 0) {
+    const machines: Array<Omit<MachineryMaster, "id" | "createdAt">> = [
+      { equipmentCode: "EQ-MIX-01", name: "Concrete Mixer 10/7 CFT", category: "Concreting", ownership: "OWNED", dailyRate: 1800, siteId: "site_ahm_skyline", status: "OPERATIONAL" },
+      { equipmentCode: "EQ-HOIST-02", name: "Builder Tower Hoist (1.5T)", category: "Material Handling", ownership: "OWNED", dailyRate: 2500, siteId: "site_ahm_skyline", status: "OPERATIONAL" },
+      { equipmentCode: "EQ-BAR-03", name: "Automatic Bar Bending Machine", category: "Steel Yard", ownership: "OWNED", dailyRate: 1200, siteId: "site_ahm_skyline", status: "OPERATIONAL" },
+      { equipmentCode: "EQ-JCB-04", name: "JCB 3DX Backhoe Loader", category: "Earthwork", ownership: "RENTED", dailyRate: 6500, siteId: "site_sanand_gidc", status: "OPERATIONAL" },
+    ];
+    for (const eq of machines) {
+      await store.insert<MachineryMaster>("machinery", {
+        id: newId("eqp"),
+        ...eq,
+        createdAt: ts,
+      });
+    }
+  }
+
+  if ((await store.findAll<WorkActivityMaster>("work_activities")).length === 0) {
+    const acts: Array<[string, string, string, string]> = [
+      ["ACT-RCC-SLAB", "M25 Grade RCC Slab Casting & Shuttering", "Sq.ft", "Civil Structure"],
+      ["ACT-BRK-AAC", "AAC Block Masonry Work (200mm)", "Sq.m", "Masonry"],
+      ["ACT-PLAST-EXT", "External Double-Coat Plastering", "Sq.m", "Finishing"],
+      ["ACT-STL-BIND", "Slab & Column Steel Reinforcement Binding", "MT", "Reinforcement"],
+      ["ACT-EXC-FND", "Foundation Excavation & PCC Bed", "Cum", "Earthwork"],
+    ];
+    for (const [code, name, defaultUnit, category] of acts) {
+      await store.insert<WorkActivityMaster>("work_activities", {
+        id: newId("act"),
+        code,
+        name,
+        defaultUnit,
+        category,
+        active: true,
+        createdAt: ts,
+      });
+    }
+  }
+}
+
 export async function seedInitialDataIfEmpty(store: ErpStore): Promise<boolean> {
   await ensureRolesSeeded(store);
+  await ensureMasterTablesSeeded(store);
   const existingUsers = await store.findAll<UserRecord>("users");
   if (existingUsers.length > 0) {
     return false;

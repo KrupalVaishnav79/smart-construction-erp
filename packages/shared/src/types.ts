@@ -468,3 +468,70 @@ export interface AuditLog {
   detail: string;
   createdAt: string;
 }
+
+export interface UnitMaster {
+  id: string;
+  code: string;
+  name: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface MaterialMaster {
+  id: string;
+  materialCode: string;
+  name: string;
+  category: string;
+  unit: string;
+  defaultRate: number;
+  gstRatePct: number;
+  hsnCode?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface LabourTradeMaster {
+  id: string;
+  code: string;
+  name: string;
+  defaultDailyWage: number;
+  overtimeMultiplier: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface WorkerMaster {
+  id: string;
+  workerCode: string;
+  name: string;
+  tradeCode: string;
+  contractorId?: string;
+  siteId?: string;
+  phone?: string;
+  dailyWage: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface MachineryMaster {
+  id: string;
+  equipmentCode: string;
+  name: string;
+  category: string;
+  ownership: "OWNED" | "RENTED";
+  dailyRate: number;
+  siteId?: string;
+  status: "OPERATIONAL" | "MAINTENANCE";
+  createdAt: string;
+}
+
+export interface WorkActivityMaster {
+  id: string;
+  code: string;
+  name: string;
+  defaultUnit: string;
+  category: string;
+  active: boolean;
+  createdAt: string;
+}
+

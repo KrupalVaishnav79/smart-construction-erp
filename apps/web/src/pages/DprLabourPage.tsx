@@ -6,10 +6,16 @@ import {
   type DprReport,
   type LabourAttendanceRecord,
   type LabourCategory,
+  type LabourTradeMaster,
+  type MachineryMaster,
   type Site,
+  type UnitMaster,
+  type WorkActivityMaster,
+  type WorkerMaster,
 } from "@erp/shared";
 import { apiRequest, formatInr, uploadFileToErp } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
+import { PrintableDprReport } from "../components/PrintDocuments";
 
 export function DprLabourPage({
   siteId,
@@ -28,6 +34,11 @@ export function DprLabourPage({
   }>({ totalWorkers: 0, totalWage: 0, byCategory: {} });
   const [dprs, setDprs] = useState<DprReport[]>([]);
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
+  const [tradesMaster, setTradesMaster] = useState<LabourTradeMaster[]>([]);
+  const [workersMaster, setWorkersMaster] = useState<WorkerMaster[]>([]);
+  const [machineryMaster, setMachineryMaster] = useState<MachineryMaster[]>([]);
+  const [activitiesMaster, setActivitiesMaster] = useState<WorkActivityMaster[]>([]);
+  const [unitsMaster, setUnitsMaster] = useState<UnitMaster[]>([]);
   const [printDpr, setPrintDpr] = useState<DprReport | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -43,6 +54,7 @@ export function DprLabourPage({
   const [targetSiteId, setTargetSiteId] = useState(
     siteId !== "ALL" ? siteId : sites[0]?.id ?? "",
   );
+  const [selectedWorkerId, setSelectedWorkerId] = useState("");
   const [workerName, setWorkerName] = useState("");
   const [category, setCategory] = useState<LabourCategory>("MASON");
   const [shift, setShift] = useState<"FULL_DAY" | "HALF_DAY" | "ABSENT">("FULL_DAY");
@@ -52,13 +64,14 @@ export function DprLabourPage({
   // DPR form
   const [workSummary, setWorkSummary] = useState("");
   const [weather, setWeather] = useState<"CLEAR" | "CLOUDY" | "RAINY">("CLEAR");
-  const [activityName, setActivityName] = useState("6th Floor Slab Steel Binding");
+  const [activityName, setActivityName] = useState("M25 Grade RCC Slab Casting & Shuttering");
   const [locationArea, setLocationArea] = useState("Wing B");
   const [quantityDone, setQuantityDone] = useState("450");
   const [unit, setUnit] = useState("Sq.ft");
   const [dprBoqId, setDprBoqId] = useState("");
   const [dprMatQty, setDprMatQty] = useState("");
-  const [machineryInput, setMachineryInput] = useState("Concrete Mixer, Bar Bender");
+  const [selectedMachineryNames, setSelectedMachineryNames] = useState<string[]>([]);
+  const [machineryInput, setMachineryInput] = useState("");
   const [hindrances, setHindrances] = useState("");
   const [photoFileIds, setPhotoFileIds] = useState<string[]>([]);
 
@@ -66,18 +79,36 @@ export function DprLabourPage({
     setErr("");
     try {
       const today = new Date().toISOString().slice(0, 10);
-      const [lRes, lsRes, dRes, bRes] = await Promise.all([
+      const [lRes, lsRes, dRes, bRes, mRes] = await Promise.all([
         apiRequest<{ records: LabourAttendanceRecord[] }>(
           `/api/labour?siteId=${siteId}&date=${today}`,
         ),
         apiRequest<typeof summary>(`/api/labour/summary?siteId=${siteId}&date=${today}`),
         apiRequest<{ dprs: DprReport[] }>(`/api/dprs?siteId=${siteId}`),
         apiRequest<{ items: BoqItem[] }>(`/api/boq?siteId=${siteId}`),
+        apiRequest<{
+          trades: LabourTradeMaster[];
+          workers: WorkerMaster[];
+          machinery: MachineryMaster[];
+          activities: WorkActivityMaster[];
+          units: UnitMaster[];
+        }>("/api/masters/all").catch(() => ({
+          trades: [],
+          workers: [],
+          machinery: [],
+          activities: [],
+          units: [],
+        })),
       ]);
       setLabour(lRes.records);
       setSummary(lsRes);
       setDprs(dRes.dprs);
       setBoqItems(bRes.items);
+      setTradesMaster(mRes.trades);
+      setWorkersMaster(mRes.workers);
+      setMachineryMaster(mRes.machinery);
+      setActivitiesMaster(mRes.activities);
+      setUnitsMaster(mRes.units);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Failed to load Labour & DPR");
     }
@@ -101,6 +132,7 @@ export function DprLabourPage({
 
   function openNewLabour() {
     setEditingLabour(null);
+    setSelectedWorkerId("");
     setWorkerName("");
     setCategory("MASON");
     setShift("FULL_DAY");
@@ -112,6 +144,7 @@ export function DprLabourPage({
   function openEditLabour(l: LabourAttendanceRecord) {
     setEditingLabour(l);
     setTargetSiteId(l.siteId);
+    setSelectedWorkerId("");
     setWorkerName(l.workerName);
     setCategory(l.category);
     setShift(l.shift);
@@ -124,6 +157,10 @@ export function DprLabourPage({
     setEditingDpr(null);
     setWorkSummary("");
     setWeather("CLEAR");
+    setSelectedMachineryNames(
+      machineryMaster.slice(0, 2).map((eq) => eq.name),
+    );
+    setMachineryInput("");
     setHindrances("");
     setPhotoFileIds([]);
     setShowDprModal(true);
@@ -240,10 +277,15 @@ export function DprLabourPage({
                     },
                   ]
                 : [],
-            machineryUsed: machineryInput
-              .split(",")
-              .map((x) => x.trim())
-              .filter(Boolean),
+            machineryUsed: Array.from(
+              new Set([
+                ...selectedMachineryNames,
+                ...machineryInput
+                  .split(",")
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+              ]),
+            ),
             hindrances: hindrances || undefined,
             photoFileIds,
           }),
@@ -453,6 +495,35 @@ export function DprLabourPage({
         }
       >
         <form onSubmit={handleSaveLabour} className="space-y-3">
+          {!editingLabour && workersMaster.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5">
+              <label className="mb-1 block text-[11px] font-bold uppercase text-amber-900">
+                Pick from Worker Master (Auto-Fills Name, Trade &amp; Wage)
+              </label>
+              <select
+                value={selectedWorkerId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedWorkerId(id);
+                  const w = workersMaster.find((x) => x.id === id);
+                  if (w) {
+                    setWorkerName(w.name);
+                    setCategory(w.tradeCode as LabourCategory);
+                    setDailyWage(String(w.dailyWage));
+                    if (w.siteId) setTargetSiteId(w.siteId);
+                  }
+                }}
+                className="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm"
+              >
+                <option value="">-- Select Registered Worker (or type below) --</option>
+                {workersMaster.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.workerCode} · {w.name} ({w.tradeCode} · {formatInr(w.dailyWage)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             {!editingLabour && (
               <select
@@ -475,15 +546,29 @@ export function DprLabourPage({
               required
             />
             <select
+              aria-label="Trade Master"
               value={category}
-              onChange={(e) => setCategory(e.target.value as LabourCategory)}
+              onChange={(e) => {
+                const code = e.target.value as LabourCategory;
+                setCategory(code);
+                const trade = tradesMaster.find((t) => t.code === code);
+                if (trade && !editingLabour) {
+                  setDailyWage(String(trade.defaultDailyWage));
+                }
+              }}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
-              {LABOUR_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
+              {tradesMaster.length > 0
+                ? tradesMaster.map((t) => (
+                    <option key={t.id} value={t.code}>
+                      {t.name} ({formatInr(t.defaultDailyWage)})
+                    </option>
+                  ))
+                : LABOUR_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
             </select>
             <select
               value={shift}
@@ -542,57 +627,91 @@ export function DprLabourPage({
       >
         <form onSubmit={handleSaveDpr} className="space-y-3">
           {!editingDpr && (
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={targetSiteId}
-                onChange={(e) => setTargetSiteId(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={weather}
-                onChange={(e) =>
-                  setWeather(e.target.value as "CLEAR" | "CLOUDY" | "RAINY")
-                }
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="CLEAR">Weather: Clear</option>
-                <option value="CLOUDY">Weather: Cloudy</option>
-                <option value="RAINY">Weather: Rainy</option>
-              </select>
-              <input
-                placeholder="Primary Activity"
-                value={activityName}
-                onChange={(e) => setActivityName(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <div className="flex gap-1">
-                <input
-                  placeholder="Area"
-                  value={locationArea}
-                  onChange={(e) => setLocationArea(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
-                />
-                <input
-                  type="number"
-                  placeholder="Qty"
-                  value={quantityDone}
-                  onChange={(e) => setQuantityDone(e.target.value)}
-                  className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-                />
-                <input
-                  placeholder="Unit"
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
-                  className="w-16 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-                />
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={targetSiteId}
+                  onChange={(e) => setTargetSiteId(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={weather}
+                  onChange={(e) =>
+                    setWeather(e.target.value as "CLEAR" | "CLOUDY" | "RAINY")
+                  }
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="CLEAR">Weather: Clear</option>
+                  <option value="CLOUDY">Weather: Cloudy</option>
+                  <option value="RAINY">Weather: Rainy</option>
+                </select>
               </div>
-            </div>
+              {activitiesMaster.length > 0 && (
+                <select
+                  aria-label="Work Activity Master"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const act = activitiesMaster.find((a) => a.id === e.target.value);
+                    if (act) {
+                      setActivityName(act.name);
+                      setUnit(act.defaultUnit);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-3 py-2 text-xs font-semibold text-slate-800"
+                >
+                  <option value="">-- Pick Work Activity Master (Auto-Fills Name &amp; UOM) --</option>
+                  {activitiesMaster.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} · {a.name} ({a.defaultUnit})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  placeholder="Primary Activity"
+                  value={activityName}
+                  onChange={(e) => setActivityName(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+                <div className="flex gap-1">
+                  <input
+                    placeholder="Area"
+                    value={locationArea}
+                    onChange={(e) => setLocationArea(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
+                  />
+                  <input
+                    type="number"
+                    placeholder="Qty"
+                    value={quantityDone}
+                    onChange={(e) => setQuantityDone(e.target.value)}
+                    className="w-20 rounded-lg border border-slate-300 px-2 py-2 text-sm"
+                  />
+                  <select
+                    aria-label="Unit Master"
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                    className="w-24 rounded-lg border border-slate-300 px-1.5 py-2 text-sm"
+                  >
+                    {!unitsMaster.some((u) => u.code === unit) && unit && (
+                      <option value={unit}>{unit}</option>
+                    )}
+                    {unitsMaster.map((u) => (
+                      <option key={u.id} value={u.code}>
+                        {u.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </>
           )}
           <textarea
             rows={2}
@@ -625,9 +744,44 @@ export function DprLabourPage({
                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
+              {machineryMaster.length > 0 && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                  <div className="mb-1.5 text-[11px] font-bold uppercase text-slate-600">
+                    Machinery Master Deployed Today
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {machineryMaster.map((eq) => {
+                      const checked = selectedMachineryNames.includes(eq.name);
+                      return (
+                        <label
+                          key={eq.id}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                            checked
+                              ? "border-amber-400 bg-amber-50 text-slate-950"
+                              : "border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedMachineryNames((prev) =>
+                                e.target.checked
+                                  ? [...prev, eq.name]
+                                  : prev.filter((x) => x !== eq.name),
+                              )
+                            }
+                          />
+                          <span>{eq.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <input
-                  placeholder="Machinery Used (comma separated)"
+                  placeholder="Additional Machinery / Remarks (comma separated)"
                   value={machineryInput}
                   onChange={(e) => setMachineryInput(e.target.value)}
                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
@@ -658,56 +812,13 @@ export function DprLabourPage({
         </form>
       </Modal>
 
-      {/* Printable DPR Modal */}
+      {/* Full-Page A4 Corporate DPR Print View */}
       {printDpr && (
-        <Modal
-          open={Boolean(printDpr)}
+        <PrintableDprReport
+          dpr={printDpr}
+          site={sites.find((s) => s.id === printDpr.siteId)}
           onClose={() => setPrintDpr(null)}
-          title={`DAILY PROGRESS REPORT — ${printDpr.siteName}`}
-          subtitle={`Date: ${printDpr.reportDate} · Weather: ${printDpr.weather} · Submitted by ${printDpr.submittedByName}`}
-        >
-          <div className="space-y-4 text-sm">
-            <div className="no-print flex justify-end">
-              <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-              >
-                <Printer className="h-3.5 w-3.5" /> Print / PDF
-              </button>
-            </div>
-            <div>
-              <div className="text-xs font-bold uppercase text-slate-500">
-                Work Executed
-              </div>
-              <p className="mt-1">{printDpr.workSummary}</p>
-            </div>
-            <div>
-              <div className="text-xs font-bold uppercase text-slate-500">
-                Activities ({printDpr.activities.length})
-              </div>
-              <ul className="mt-1 list-disc pl-5 text-xs space-y-1">
-                {printDpr.activities.map((a, idx) => (
-                  <li key={idx}>
-                    {a.activityName} ({a.locationArea}): {a.quantityDone} {a.unit} (
-                    {a.progressPct}%)
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <div className="text-xs font-bold uppercase text-slate-500">
-                Labour Deployed ({printDpr.totalLabourCount} total)
-              </div>
-              <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                {Object.entries(printDpr.labourSummary).map(([k, v]) => (
-                  <span key={k} className="rounded bg-slate-100 px-2 py-1">
-                    {k}: <strong>{v}</strong>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </Modal>
+        />
       )}
     </div>
   );

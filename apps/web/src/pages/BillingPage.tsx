@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Calculator, Edit3, FileText, Plus, Printer, Trash2, Users } from "lucide-react";
+import { Calculator, Edit3, FileText, Plus, Trash2, Users } from "lucide-react";
 import {
   calculateContractorBill,
   calculateMeasurementQty,
@@ -8,9 +8,12 @@ import {
   type ContractorWorkOrder,
   type Site,
   type SiteMeasurement,
+  type UnitMaster,
+  type WorkActivityMaster,
 } from "@erp/shared";
 import { apiRequest, formatInr } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
+import { PrintableRaBill } from "../components/PrintDocuments";
 
 export function BillingPage({
   siteId,
@@ -28,6 +31,8 @@ export function BillingPage({
   const [workOrders, setWorkOrders] = useState<ContractorWorkOrder[]>([]);
   const [measurements, setMeasurements] = useState<SiteMeasurement[]>([]);
   const [bills, setBills] = useState<ContractorBill[]>([]);
+  const [unitsMaster, setUnitsMaster] = useState<UnitMaster[]>([]);
+  const [activitiesMaster, setActivitiesMaster] = useState<WorkActivityMaster[]>([]);
   const [selectedMeasIds, setSelectedMeasIds] = useState<string[]>([]);
   const [printBill, setPrintBill] = useState<ContractorBill | null>(null);
   const [msg, setMsg] = useState("");
@@ -41,7 +46,11 @@ export function BillingPage({
   const [showWoModal, setShowWoModal] = useState(false);
   const [editingWo, setEditingWo] = useState<ContractorWorkOrder | null>(null);
 
-  // Measurement form
+  // Measurement form & cascading master filters
+  const [measSiteFilter, setMeasSiteFilter] = useState<string>(
+    siteId !== "ALL" ? siteId : "ALL",
+  );
+  const [measContractorFilter, setMeasContractorFilter] = useState<string>("ALL");
   const [mWorkOrderId, setMWorkOrderId] = useState("");
   const [locationDesc, setLocationDesc] = useState("");
   const [length, setLength] = useState("");
@@ -77,7 +86,7 @@ export function BillingPage({
   async function loadAll() {
     setErr("");
     try {
-      const [cRes, wRes, mRes, bRes] = await Promise.all([
+      const [cRes, wRes, mRes, bRes, masterRes] = await Promise.all([
         apiRequest<{ contractors: Contractor[] }>("/api/contractors"),
         apiRequest<{ workOrders: ContractorWorkOrder[] }>(
           `/api/work-orders?siteId=${siteId}`,
@@ -86,6 +95,9 @@ export function BillingPage({
           `/api/measurements?siteId=${siteId}`,
         ),
         apiRequest<{ bills: ContractorBill[] }>(`/api/bills?siteId=${siteId}`),
+        apiRequest<{ units: UnitMaster[]; activities: WorkActivityMaster[] }>(
+          "/api/masters/all",
+        ).catch(() => ({ units: [], activities: [] })),
       ]);
       setContractors(cRes.contractors);
       if (!woForm.contractorId && cRes.contractors[0]) {
@@ -95,12 +107,15 @@ export function BillingPage({
       if (!mWorkOrderId && wRes.workOrders[0]) setMWorkOrderId(wRes.workOrders[0].id);
       setMeasurements(mRes.measurements);
       setBills(bRes.bills);
+      setUnitsMaster(masterRes.units);
+      setActivitiesMaster(masterRes.activities);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Failed to load contractor billing");
     }
   }
 
   useEffect(() => {
+    setMeasSiteFilter(siteId !== "ALL" ? siteId : "ALL");
     if (siteId !== "ALL") setWoForm((p) => ({ ...p, siteId }));
     else if (!woForm.siteId && sites[0]) setWoForm((p) => ({ ...p, siteId: sites[0].id }));
     loadAll();
@@ -241,9 +256,15 @@ export function BillingPage({
     e.preventDefault();
     setErr("");
     setMsg("");
-    const wo = workOrders.find((w) => w.id === mWorkOrderId);
+    const wo =
+      workOrders.find((w) => w.id === mWorkOrderId) ??
+      workOrders.find(
+        (w) =>
+          (measSiteFilter === "ALL" || w.siteId === measSiteFilter) &&
+          (measContractorFilter === "ALL" || w.contractorId === measContractorFilter),
+      );
     if (!wo && !editingMeas) {
-      setErr("Select a valid Work Order");
+      setErr("Work Orders are still loading or none exist — please wait a second or create a Work Order first.");
       return;
     }
     try {
@@ -785,22 +806,86 @@ export function BillingPage({
       >
         <form onSubmit={handleSaveMeasurement} className="space-y-4">
           {!editingMeas && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Approved Work Order
-              </label>
-              <select
-                value={mWorkOrderId}
-                onChange={(e) => setMWorkOrderId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                required
-              >
-                {workOrders.map((wo) => (
-                  <option key={wo.id} value={wo.id}>
-                    {wo.itemCode} — {wo.description} (@ {formatInr(wo.approvedRate)}/{wo.unit})
-                  </option>
-                ))}
-              </select>
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Filter by Site Master
+                  </label>
+                  <select
+                    value={measSiteFilter}
+                    onChange={(e) => {
+                      const nextSite = e.target.value;
+                      setMeasSiteFilter(nextSite);
+                      const firstWo = workOrders.find(
+                        (wo) =>
+                          (nextSite === "ALL" || wo.siteId === nextSite) &&
+                          (measContractorFilter === "ALL" ||
+                            wo.contractorId === measContractorFilter),
+                      );
+                      if (firstWo) setMWorkOrderId(firstWo.id);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  >
+                    <option value="ALL">All Sites</option>
+                    {sites.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Filter by Contractor Master
+                  </label>
+                  <select
+                    value={measContractorFilter}
+                    onChange={(e) => {
+                      const nextCtr = e.target.value;
+                      setMeasContractorFilter(nextCtr);
+                      const firstWo = workOrders.find(
+                        (wo) =>
+                          (measSiteFilter === "ALL" || wo.siteId === measSiteFilter) &&
+                          (nextCtr === "ALL" || wo.contractorId === nextCtr),
+                      );
+                      if (firstWo) setMWorkOrderId(firstWo.id);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  >
+                    <option value="ALL">All Contractors</option>
+                    {contractors.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Approved Work Order
+                </label>
+                <select
+                  value={mWorkOrderId}
+                  onChange={(e) => setMWorkOrderId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  required
+                >
+                  {workOrders
+                    .filter(
+                      (wo) =>
+                        (measSiteFilter === "ALL" || wo.siteId === measSiteFilter) &&
+                        (measContractorFilter === "ALL" ||
+                          wo.contractorId === measContractorFilter),
+                    )
+                    .map((wo) => (
+                      <option key={wo.id} value={wo.id}>
+                        {wo.itemCode} — {wo.description} (@ {formatInr(wo.approvedRate)}/{wo.unit})
+                      </option>
+                    ))}
+                </select>
+              </div>
             </div>
           )}
           <div>
@@ -972,6 +1057,35 @@ export function BillingPage({
         }
       >
         <form onSubmit={handleSaveWorkOrder} className="space-y-3">
+          {!editingWo && activitiesMaster.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5">
+              <label className="mb-1 block text-[11px] font-bold uppercase text-amber-900">
+                Work Activity Master Reference (Auto-Fills Item &amp; UOM)
+              </label>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const act = activitiesMaster.find((a) => a.id === e.target.value);
+                  if (act) {
+                    setWoForm((prev) => ({
+                      ...prev,
+                      itemCode: act.code,
+                      description: act.name,
+                      unit: act.defaultUnit,
+                    }));
+                  }
+                }}
+                className="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm"
+              >
+                <option value="">-- Pick Standard Work Activity (Optional) --</option>
+                {activitiesMaster.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code} · {a.name} ({a.defaultUnit})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <select
               value={woForm.siteId}
@@ -1004,13 +1118,22 @@ export function BillingPage({
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
               required
             />
-            <input
-              placeholder="Unit (Sq.ft / Sq.m / Cum)"
+            <select
+              aria-label="Unit Master"
               value={woForm.unit}
               onChange={(e) => setWoForm({ ...woForm, unit: e.target.value })}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               required
-            />
+            >
+              {!unitsMaster.some((u) => u.code === woForm.unit) && woForm.unit && (
+                <option value={woForm.unit}>{woForm.unit}</option>
+              )}
+              {unitsMaster.map((u) => (
+                <option key={u.id} value={u.code}>
+                  {u.code} ({u.name})
+                </option>
+              ))}
+            </select>
             <input
               placeholder="Work Description"
               value={woForm.description}
@@ -1058,80 +1181,13 @@ export function BillingPage({
         </form>
       </Modal>
 
-      {/* Printable RA Bill Certificate Modal */}
+      {/* Full-Page A4 Corporate RA Bill Certificate */}
       {printBill && (
-        <Modal
-          open={Boolean(printBill)}
+        <PrintableRaBill
+          bill={printBill}
+          site={sites.find((s) => s.id === printBill.siteId)}
           onClose={() => setPrintBill(null)}
-          title={`CONTRACTOR RA BILL — ${printBill.billNumber}`}
-          subtitle={`Contractor: ${printBill.contractorName} · Period: ${printBill.periodStart} to ${printBill.periodEnd}`}
-          maxWidth="max-w-3xl"
-        >
-          <div className="space-y-4">
-            <div className="no-print flex justify-end">
-              <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white"
-              >
-                <Printer className="h-3.5 w-3.5" /> Print / Save PDF
-              </button>
-            </div>
-
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-100">
-                <tr>
-                  <th className="p-2.5">Code</th>
-                  <th className="p-2.5">Work Description</th>
-                  <th className="p-2.5 text-right">Qty</th>
-                  <th className="p-2.5 text-right">BOQ Rate</th>
-                  <th className="p-2.5 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {printBill.lines.map((l, idx) => (
-                  <tr key={idx}>
-                    <td className="p-2.5 font-mono">{l.itemCode}</td>
-                    <td className="p-2.5">{l.description}</td>
-                    <td className="p-2.5 text-right">
-                      {l.quantity} {l.unit}
-                    </td>
-                    <td className="p-2.5 text-right">{formatInr(l.approvedRate)}</td>
-                    <td className="p-2.5 text-right font-semibold">
-                      {formatInr(l.amount)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div className="space-y-1.5 border-t pt-3 text-sm">
-              <div className="flex justify-between">
-                <span>Gross Work Value</span>
-                <strong>{formatInr(printBill.grossAmount)}</strong>
-              </div>
-              <div className="flex justify-between text-red-700">
-                <span>Less: Mobilization Advance Recovery</span>
-                <span>-{formatInr(printBill.advanceDeduction)}</span>
-              </div>
-              <div className="flex justify-between text-red-700">
-                <span>Less: Security Deposit / Retention</span>
-                <span>-{formatInr(printBill.securityDeposit)}</span>
-              </div>
-              <div className="flex justify-between text-red-700">
-                <span>Less: TDS Deduction</span>
-                <span>-{formatInr(printBill.tdsDeduction)}</span>
-              </div>
-              <div className="flex justify-between text-red-700">
-                <span>Less: Other Deductions</span>
-                <span>-{formatInr(printBill.otherDeductions)}</span>
-              </div>
-              <div className="flex justify-between border-t pt-2 text-base font-extrabold text-emerald-700">
-                <span>NET PAYABLE CERTIFICATE</span>
-                <span>{formatInr(printBill.netPayable)}</span>
-              </div>
-            </div>
-          </div>
-        </Modal>
+        />
       )}
     </div>
   );

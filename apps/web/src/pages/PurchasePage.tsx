@@ -5,6 +5,7 @@ import {
   Edit3,
   FileUp,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Trash2,
@@ -15,13 +16,16 @@ import {
   type BoqItem,
   type GstRegisterRecord,
   type InventoryStock,
+  type MaterialMaster,
   type PurchaseEntry,
   type PurchaseRegisterRecord,
   type Site,
+  type UnitMaster,
   type Vendor,
 } from "@erp/shared";
 import { apiRequest, formatInr, uploadFileToErp } from "../api";
 import { Modal, PageHeader, StatusBadge } from "../components/UiKit";
+import { PrintablePurchaseVoucher } from "../components/PrintDocuments";
 
 interface LineDraft {
   boqItemId: string;
@@ -74,6 +78,9 @@ export function PurchasePage({
   >([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
+  const [materialsMaster, setMaterialsMaster] = useState<MaterialMaster[]>([]);
+  const [unitsMaster, setUnitsMaster] = useState<UnitMaster[]>([]);
+  const [printPurchase, setPrintPurchase] = useState<PurchaseEntry | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -123,7 +130,7 @@ export function PurchasePage({
   async function loadAll() {
     setErr("");
     try {
-      const [pRes, vRes, bRes, prRes, gstRes, invRes, ledRes, vsRes] =
+      const [pRes, vRes, bRes, prRes, gstRes, invRes, ledRes, vsRes, mRes] =
         await Promise.all([
           apiRequest<{ purchases: PurchaseEntry[] }>(`/api/purchases?siteId=${siteId}`),
           apiRequest<{ vendors: Vendor[] }>("/api/vendors"),
@@ -155,11 +162,16 @@ export function PurchasePage({
           apiRequest<{ vendors: typeof vendorSummary }>(
             `/api/accounts/vendor-summary?siteId=${siteId}`,
           ).catch(() => ({ vendors: [] })),
+          apiRequest<{ materials: MaterialMaster[]; units: UnitMaster[] }>(
+            "/api/masters/all",
+          ).catch(() => ({ materials: [], units: [] })),
         ]);
       setPurchases(pRes.purchases);
       setVendors(vRes.vendors);
       if (!vendorId && vRes.vendors[0]) setVendorId(vRes.vendors[0].id);
       setBoqItems(bRes.items);
+      setMaterialsMaster(mRes.materials);
+      setUnitsMaster(mRes.units);
       setPurchaseReg(prRes.records);
       setGstReg(gstRes.records);
       setGstSummary(gstRes.summary);
@@ -281,6 +293,19 @@ export function PurchasePage({
       });
     } else {
       updateLine(idx, { boqItemId: "" });
+    }
+  }
+
+  function handleSelectMaterialMaster(idx: number, matId: string) {
+    const found = materialsMaster.find((m) => m.id === matId);
+    if (found) {
+      updateLine(idx, {
+        materialCode: found.materialCode,
+        materialName: found.name,
+        unit: found.unit,
+        rate: String(found.defaultRate),
+        gstRatePct: String(found.gstRatePct),
+      });
     }
   }
 
@@ -555,6 +580,13 @@ export function PurchasePage({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPrintPurchase(p)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Printer className="h-3 w-3" /> Print Voucher
+                      </button>
                       {p.status !== "POSTED" && (
                         <>
                           <button
@@ -984,13 +1016,26 @@ export function PurchasePage({
                 key={idx}
                 className="grid gap-2 rounded-lg border border-slate-200 bg-white p-2.5 md:grid-cols-12"
               >
-                <div className="md:col-span-3">
+                <div className="md:col-span-3 space-y-1">
+                  <select
+                    aria-label="Material Master Reference"
+                    onChange={(e) => handleSelectMaterialMaster(idx, e.target.value)}
+                    defaultValue=""
+                    className="w-full rounded border border-amber-300 bg-amber-50/40 px-2 py-1 text-[11px] font-medium text-slate-800"
+                  >
+                    <option value="">-- Material Master Catalog --</option>
+                    {materialsMaster.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.materialCode} · {m.name}
+                      </option>
+                    ))}
+                  </select>
                   <select
                     value={line.boqItemId}
                     onChange={(e) => handleSelectBoq(idx, e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                    className="w-full rounded border border-slate-300 px-2 py-1 text-[11px]"
                   >
-                    <option value="">-- BOQ Item (Opt) --</option>
+                    <option value="">-- Link BOQ Item (Opt) --</option>
                     {boqItems.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.itemCode} · {b.materialName}
@@ -998,7 +1043,7 @@ export function PurchasePage({
                     ))}
                   </select>
                 </div>
-                <div className="md:col-span-3">
+                <div className="md:col-span-3 flex flex-col justify-center">
                   <input
                     placeholder="Material Name"
                     value={line.materialName}
@@ -1009,7 +1054,7 @@ export function PurchasePage({
                     required
                   />
                 </div>
-                <div className="md:col-span-2 flex gap-1">
+                <div className="md:col-span-2 flex items-center gap-1">
                   <input
                     type="number"
                     step="0.01"
@@ -1019,15 +1064,24 @@ export function PurchasePage({
                     className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
                     required
                   />
-                  <input
-                    placeholder="Unit"
+                  <select
+                    aria-label="Unit Master"
                     value={line.unit}
                     onChange={(e) => updateLine(idx, { unit: e.target.value })}
-                    className="w-16 rounded border border-slate-300 px-1.5 py-1.5 text-xs"
+                    className="w-20 rounded border border-slate-300 px-1 py-1.5 text-xs"
                     required
-                  />
+                  >
+                    {!unitsMaster.some((u) => u.code === line.unit) && line.unit && (
+                      <option value={line.unit}>{line.unit}</option>
+                    )}
+                    {unitsMaster.map((u) => (
+                      <option key={u.id} value={u.code}>
+                        {u.code}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="md:col-span-2">
+                <div className="md:col-span-2 flex items-center">
                   <input
                     type="number"
                     step="0.01"
@@ -1206,6 +1260,14 @@ export function PurchasePage({
           </div>
         </form>
       </Modal>
+
+      {printPurchase && (
+        <PrintablePurchaseVoucher
+          purchase={printPurchase}
+          site={sites.find((s) => s.id === printPurchase.siteId)}
+          onClose={() => setPrintPurchase(null)}
+        />
+      )}
     </div>
   );
 }

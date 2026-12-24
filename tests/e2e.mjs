@@ -97,8 +97,18 @@ async function run() {
       timeout: 5000,
     });
 
+    // Master Tables Hub (Materials, UOM, Trades, Workers, Machinery, Activities)
+    await page.getByRole("button", { name: /Master Tables Hub/i }).click();
+    await page.getByText("Master Tables Hub (Central Reference Directory)").waitFor({ timeout: 5000 });
+    await page.getByText("OPC 53 Grade Cement").first().waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Add Material Master/i }).click();
+    await page.getByPlaceholder("e.g. Ultratech Ready Mix Concrete M30").fill("E2E Ready Mix Concrete M30");
+    await page.getByRole("button", { name: /Save Master Record/i }).click();
+    await page.getByText("E2E Ready Mix Concrete M30").first().waitFor({ timeout: 5000 });
+
     // Contractor Billing (RA) - Record Measurement + Edit/Delete buttons visible
     await page.getByRole("button", { name: /Contractor Billing \(RA\)/i }).click();
+    await page.locator("table").first().waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /Record Measurement/i }).click();
     await page.getByPlaceholder("e.g. 6th Floor Wing B Slab").fill("E2E Terrace Slab");
     await page.locator('form input[type="number"]').nth(0).fill("12");
@@ -122,9 +132,16 @@ async function run() {
     await page.getByRole("button", { name: /Punch Out/i }).click();
     await page.getByText(/Punched OUT/i).waitFor({ timeout: 5000 });
 
-    // Labour Muster & DPR
+    // Labour Muster & DPR + Full-Page A4 Corporate Print Sheet Check
     await page.getByRole("button", { name: /Labour Muster & DPR/i }).click();
     await page.getByText("Today's Labour Deployment").waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Print DPR/i }).first().click();
+    await page.locator("#erp-print-portal-root #erp-print-sheet").waitFor({ timeout: 5000 });
+    await page.locator("#erp-print-sheet").getByText("FORM DPR-01").waitFor({ timeout: 5000 });
+    await page.locator("#erp-print-sheet").getByText("Prepared By (Site Engineer)").waitFor({
+      timeout: 5000,
+    });
+    await page.locator("#erp-print-portal-root").getByRole("button", { name: /Close/i }).click();
 
     // Audit Logs & System
     await page.getByRole("button", { name: /Audit Logs & System/i }).click();
@@ -140,7 +157,7 @@ async function run() {
     }
 
     console.log(
-      "Enterprise E2E Browser Verification PASSED (Role Master, User Mgmt, Site Master, all 6 ERP modules, Audit Trail)",
+      "Enterprise E2E Browser Verification PASSED (Role Master, Master Tables Hub, Full A4 Print Sheet, all 6 ERP modules)",
     );
   } finally {
     serverProc.kill("SIGTERM");
